@@ -1,0 +1,244 @@
+@page "/cardio"
+@using FitnessTestApp.Models
+@using System.Text.RegularExpressions
+@using TG.Blazor.IndexedDB
+@inject IndexedDBManager DbManager
+
+<PageTitle>Кардіо та Маршрути</PageTitle>
+
+<div class="container mt-3 mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="mb-0 fw-bold">🏃‍♂️ Кардіо</h3>
+        <input type="date" class="form-control form-control-sm text-primary fw-bold border-0 bg-light"
+               style="max-width: 140px;" @bind="newSession.Date" @bind:format="yyyy-MM-dd" />
+    </div>
+
+    <div class="card shadow-sm border-0 mb-4 bg-light">
+        <div class="card-body">
+            <h6 class="fw-bold text-primary mb-3">Нове тренування</h6>
+
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="small text-muted fw-bold">Вид</label>
+                    <select class="form-select" @bind="newSession.Type" @bind:after="RecalculateCalories">
+                        <option value="Велозабіг">🚴‍♂️ Велозабіг</option>
+                        <option value="Біг">🏃‍♂️ Біг (вулиця)</option>
+                        <option value="Біг на доріжці">🏃‍♂️💨 Біг на доріжці</option>
+                        <option value="Ходьба">🚶‍♂️ Ходьба</option>
+                    </select>
+                </div>
+                <div class="col-6">
+                    <label class="small text-muted fw-bold">Час (хвилин)</label>
+                    <input type="number" class="form-control" @bind="newSession.DurationMinutes" @bind:after="RecalculateCalories" placeholder="Напр. 45" />
+                </div>
+            </div>
+
+            @if (newSession.Type == "Велозабіг" || newSession.Type == "Біг")
+            {
+                <label class="small text-muted fw-bold mb-1">Маршрут (Посилання з Komoot)</label>
+                <input type="text" class="form-control form-control-sm mb-2" 
+                       placeholder="Вставте посилання на маршрут..." 
+                       @bind="newSession.KomootLink" @bind:after="ProcessKomootLink" />
+
+                @if (!string.IsNullOrEmpty(embedUrl))
+                {
+                    <iframe src="@embedUrl" width="100%" height="300" frameborder="0" scrolling="no" style="border-radius: 8px;" class="shadow-sm mb-3"></iframe>
+                }
+                else
+                {
+                    <div class="shadow-sm border border-secondary mb-3 d-flex align-items-center justify-content-center bg-white" style="height: 250px; width: 100%; border-radius: 8px;">
+                        <span class="text-muted small">Карта з'явиться після додавання посилання</span>
+                    </div>
+                }
+            }
+
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="small text-muted fw-bold">Відстань (км)</label>
+                    <input type="number" step="0.1" class="form-control text-primary fw-bold" @bind="newSession.DistanceKm" @bind:after="RecalculateCalories" />
+                </div>
+                <div class="col-6">
+                    <label class="small text-muted fw-bold">Спалено ккал</label>
+                    <input type="number" class="form-control text-danger fw-bold" @bind="newSession.CaloriesBurned" />
+                </div>
+            </div>
+
+            <button class="btn btn-success w-100 fw-bold py-2" @onclick="SaveSession">💾 Зберегти Кардіо</button>
+        </div>
+    </div>
+
+    <h5 class="fw-bold mb-3">Історія заїздів/забігів</h5>
+    @if (history.Any())
+    {
+        <div class="row g-3">
+            @foreach (var session in history.OrderByDescending(h => h.Date))
+            {
+                <div class="col-12">
+                    <div class="card shadow-sm border-0">
+                        <div class="card-body d-flex justify-content-between align-items-center">
+                            <div>
+                                <h6 class="mb-1 fw-bold">
+                                    @(session.Type == "Велозабіг" ? "🚴‍♂️" : session.Type == "Біг на доріжці" ? "🏃‍♂️💨" : session.Type == "Біг" ? "🏃‍♂️" : "🚶‍♂️") @session.Type
+                                </h6>
+                                <div class="small text-muted mb-1">@session.Date.ToString("dd.MM.yyyy")</div>
+                                @if (!string.IsNullOrWhiteSpace(session.KomootLink) && (session.Type == "Велозабіг" || session.Type == "Біг"))
+                                {
+                                    <a href="@GetOriginalLink(session.KomootLink)" target="_blank" class="badge bg-primary bg-opacity-10 text-primary text-decoration-none border border-primary border-opacity-25">
+                                        📍 Відкрити маршрут
+                                    </a>
+                                }
+                            </div>
+                            <div class="text-end">
+                                <div class="fw-bold text-primary">@session.DistanceKm км</div>
+                                <div class="small text-danger">@session.CaloriesBurned ккал / @session.DurationMinutes хв</div>
+                            </div>
+                            <button class="btn btn-sm btn-outline-danger ms-2 border-0" @onclick="() => DeleteSession(session.id)">✕</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="alert alert-light text-center">Ще немає збережених кардіо-тренувань.</div>
+    }
+</div>
+
+@code {
+    private CardioSession newSession = new() { Type = "Велозабіг" };
+    private List<CardioSession> history = new();
+    private double myWeight = 75.0;
+    private string embedUrl = "";
+
+    private Dictionary<string, double> defaultMetValues = new()
+    {
+        { "Біг", 9.8 },
+        { "Біг на доріжці", 9.0 },
+        { "Велозабіг", 8.0 },
+        { "Ходьба", 4.3 }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadHistory();
+
+        try
+        {
+            var metrics = await DbManager.GetRecords<BodyMetric>("BodyMetrics");
+            if (metrics.Any()) { myWeight = metrics.OrderByDescending(m => m.Date).First().Weight; }
+        } catch { }
+    }
+
+    private void ProcessKomootLink()
+    {
+        if (string.IsNullOrWhiteSpace(newSession.KomootLink))
+        {
+            embedUrl = "";
+            return;
+        }
+
+        if (newSession.KomootLink.Contains("<iframe") && newSession.KomootLink.Contains("src=\""))
+        {
+            var start = newSession.KomootLink.IndexOf("src=\"") + 5;
+            var end = newSession.KomootLink.IndexOf("\"", start);
+            if (start > 4 && end > start)
+            {
+                embedUrl = newSession.KomootLink.Substring(start, end - start);
+                return;
+            }
+        }
+
+        var match = Regex.Match(newSession.KomootLink, @"/(?:tour|saved-routes|plan/tour)/(\d+)");
+        if (match.Success)
+        {
+            var id = match.Groups[1].Value;
+            embedUrl = $"https://www.komoot.com/tour/{id}/embed?profile=1";
+        }
+        else
+        {
+            embedUrl = newSession.KomootLink;
+        }
+    }
+
+    private string GetOriginalLink(string link)
+    {
+        if (link.Contains("<iframe") && link.Contains("src=\""))
+        {
+            var start = link.IndexOf("src=\"") + 5;
+            var end = link.IndexOf("\"", start);
+            if (start > 4 && end > start)
+            {
+                return link.Substring(start, end - start).Replace("/embed", "");
+            }
+        }
+        return link;
+    }
+
+    private void RecalculateCalories()
+    {
+        if (newSession.DurationMinutes <= 0)
+        {
+            newSession.CaloriesBurned = 0;
+            return;
+        }
+
+        double hours = newSession.DurationMinutes / 60.0;
+        double met = 0;
+
+        if (newSession.DistanceKm > 0)
+        {
+            double speedKmh = newSession.DistanceKm / hours;
+
+            if (newSession.Type == "Біг" || newSession.Type == "Біг на доріжці")
+            {
+                met = speedKmh * 1.05; 
+                if (newSession.Type == "Біг на доріжці") met *= 0.95; 
+            }
+            else if (newSession.Type == "Велозабіг")
+            {
+                if (speedKmh < 16) met = 4.0;
+                else if (speedKmh < 20) met = 6.0;
+                else if (speedKmh < 22) met = 8.0;
+                else if (speedKmh < 26) met = 10.0;
+                else met = 12.0; 
+            }
+            else 
+            {
+                if (speedKmh < 3) met = 2.0;
+                else if (speedKmh < 5) met = 3.5;
+                else if (speedKmh < 6.5) met = 5.0;
+                else met = 6.5;
+            }
+        }
+        else
+        {
+            met = defaultMetValues.ContainsKey(newSession.Type) ? defaultMetValues[newSession.Type] : 0;
+        }
+
+        newSession.CaloriesBurned = (int)(met * myWeight * hours);
+    }
+
+    private async Task LoadHistory()
+    {
+        try { history = await DbManager.GetRecords<CardioSession>("CardioSessions"); }
+        catch { history = new List<CardioSession>(); }
+    }
+
+    private async Task SaveSession()
+    {
+        if (newSession.DurationMinutes > 0)
+        {
+            await DbManager.AddRecord(new StoreRecord<CardioSession> { Storename = "CardioSessions", Data = newSession });
+            await LoadHistory();
+            newSession = new CardioSession { Date = newSession.Date, Type = "Велозабіг" };
+            embedUrl = "";
+        }
+    }
+
+    private async Task DeleteSession(string id)
+    {
+        await DbManager.DeleteRecord("CardioSessions", id);
+        await LoadHistory();
+    }
+}

@@ -1,0 +1,185 @@
+@page "/settings"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@using System.Text.Json
+@using System.Text
+@inject IndexedDBManager DbManager
+@inject IJSRuntime JSRuntime
+
+<PageTitle>Налаштування</PageTitle>
+
+<div class="container mt-4 mb-5">
+    <h3 class="fw-bold mb-4">⚙️ Налаштування та Бекап</h3>
+
+    <div class="card shadow-sm border-0 mb-4" style="border-radius: 12px;">
+        <div class="card-body">
+            <h5 class="fw-bold text-primary">Експорт усіх даних</h5>
+            <p class="small text-muted mb-3">
+                Завантажте повний архів: силові тренування, кардіо, виміри тіла, харчування та налаштування.
+            </p>
+            <button class="btn btn-primary w-100 fw-bold" @onclick="ExportData" disabled="@isExporting">
+                @(isExporting ? "Експортуємо..." : "📥 Зберегти повний backup.json")
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 bg-light mb-4" style="border-radius: 12px;">
+        <div class="card-body">
+            <h5 class="fw-bold text-success">Імпорт даних</h5>
+            <p class="small text-muted mb-3">
+                Оберіть файл backup.json для відновлення даних. Існуючі записи не видаляться, нові додадуться автоматично.
+            </p>
+            
+            <InputFile OnChange="ImportData" class="form-control mb-2" accept=".json" />
+            
+            @if (!string.IsNullOrEmpty(importMessage))
+            {
+                <div class="alert alert-success small py-2 mt-2">
+                    @((MarkupString)importMessage)
+                </div>
+            }
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-danger border border-2 bg-white" style="border-radius: 12px;">
+        <div class="card-body">
+            <h5 class="fw-bold text-danger">Очищення даних</h5>
+            <p class="small text-muted mb-3">
+                Увага! Це повністю видалить всі тренування, історію, кардіо та налаштування з цього пристрою. Обов'язково зробіть бекап перед очищенням.
+            </p>
+            <button class="btn btn-outline-danger w-100 fw-bold" @onclick="ClearAllData">
+                🗑 Очистити всі дані
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private bool isExporting = false;
+    private string importMessage = "";
+
+    private class FullBackupModel
+    {
+        public List<WorkoutSession> Workouts { get; set; } = new();
+        public List<CardioSession> Cardio { get; set; } = new();
+        public List<BodyMetric> Metrics { get; set; } = new();
+        public List<DailyNutritionLog> NutritionLogs { get; set; } = new();
+        public List<FavoriteExercise> Favorites { get; set; } = new();
+        public List<NutritionTarget> Targets { get; set; } = new();
+    }
+
+    private async Task ExportData()
+    {
+        isExporting = true;
+        try
+        {
+            var backup = new FullBackupModel
+            {
+                Workouts = await DbManager.GetRecords<WorkoutSession>("WorkoutSessions") ?? new(),
+                Cardio = await DbManager.GetRecords<CardioSession>("CardioSessions") ?? new(),
+                Metrics = await DbManager.GetRecords<BodyMetric>("BodyMetrics") ?? new(),
+                NutritionLogs = await DbManager.GetRecords<DailyNutritionLog>("NutritionLogs") ?? new(),
+                Favorites = await DbManager.GetRecords<FavoriteExercise>("FavoriteExercises") ?? new(),
+                Targets = await DbManager.GetRecords<NutritionTarget>("NutritionTargets") ?? new()
+            };
+            
+            var json = JsonSerializer.Serialize(backup);
+            
+            var bytes = Encoding.UTF8.GetBytes(json);
+            var base64 = Convert.ToBase64String(bytes);
+            
+            var jsCode = $@"
+                var a = document.createElement('a'); 
+                a.href = 'data:application/json;base64,{base64}'; 
+                a.download = 'fitness_full_backup_{DateTime.Now:dd_MM_yyyy}.json'; 
+                document.body.appendChild(a); 
+                a.click(); 
+                document.body.removeChild(a);";
+                
+            await JSRuntime.InvokeVoidAsync("eval", jsCode);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Export Error: {ex.Message}");
+        }
+        finally
+        {
+            isExporting = false;
+        }
+    }
+
+    private async Task ImportData(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            var file = e.File;
+            using var stream = file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024); 
+            using var reader = new System.IO.StreamReader(stream);
+            var json = await reader.ReadToEndAsync();
+
+            var importedData = JsonSerializer.Deserialize<FullBackupModel>(json);
+
+            if (importedData != null)
+            {
+                int workoutsAdded = await SyncTable("WorkoutSessions", importedData.Workouts, s => s.id);
+                int cardioAdded = await SyncTable("CardioSessions", importedData.Cardio, s => s.id);
+                int metricsAdded = await SyncTable("BodyMetrics", importedData.Metrics, m => m.Id.ToString());
+                int nutritionAdded = await SyncTable("NutritionLogs", importedData.NutritionLogs, n => n.id);
+                int favsAdded = await SyncTable("FavoriteExercises", importedData.Favorites, f => f.id);
+                int targetsAdded = await SyncTable("NutritionTargets", importedData.Targets, t => t.id);
+
+                importMessage = $"<strong>Успішно відновлено:</strong><br/>" +
+                                $"Тренування: {workoutsAdded}<br/>" +
+                                $"Кардіо: {cardioAdded}<br/>" +
+                                $"Виміри тіла: {metricsAdded}<br/>" +
+                                $"Дні харчування: {nutritionAdded}<br/>" +
+                                $"Оновіть сторінку (F5).";
+            }
+        }
+        catch (Exception ex)
+        {
+            importMessage = "Помилка файлу. Переконайтеся, що це правильний backup.json";
+            Console.WriteLine($"Import Error: {ex.Message}");
+        }
+    }
+
+    private async Task<int> SyncTable<T>(string storeName, List<T> importedItems, Func<T, string> idSelector)
+    {
+        if (importedItems == null || !importedItems.Any()) return 0;
+
+        int addedCount = 0;
+        var existingRecords = await DbManager.GetRecords<T>(storeName) ?? new List<T>();
+        var existingIds = existingRecords.Select(idSelector).ToHashSet();
+
+        foreach (var item in importedItems)
+        {
+            if (!existingIds.Contains(idSelector(item)))
+            {
+                var record = new StoreRecord<T>
+                {
+                    Storename = storeName,
+                    Data = item
+                };
+                await DbManager.AddRecord(record);
+                addedCount++;
+            }
+        }
+        return addedCount;
+    }
+
+    private async Task ClearAllData()
+    {
+        var confirmed = await JSRuntime.InvokeAsync<bool>("confirm", "Ви впевнені, що хочете видалити всі дані? Цю дію неможливо скасувати!");
+        if (confirmed)
+        {
+            var jsCode = @"
+                localStorage.clear();
+                var req = indexedDB.deleteDatabase('FitnessAppDb');
+                req.onsuccess = function () { window.location.reload(); };
+                req.onerror = function () { alert('Помилка при видаленні бази'); };
+                req.onblocked = function () { alert('Закрийте інші вкладки додатку і спробуйте знову'); window.location.reload(); };
+            ";
+            await JSRuntime.InvokeVoidAsync("eval", jsCode);
+        }
+    }
+}

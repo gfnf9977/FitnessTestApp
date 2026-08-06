@@ -1,0 +1,433 @@
+﻿@page "/"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@using System.Globalization
+@inject IndexedDBManager DbManager
+@inject NavigationManager NavManager
+
+<PageTitle>Дашборд</PageTitle>
+
+<div class="container mt-3 mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h3 class="mb-0 fw-bold">Привіт! 👋</h3>
+            <span class="text-muted small">@DateTime.Now.ToString("dd MMMM yyyy", new CultureInfo("uk-UA"))</span>
+        </div>
+        @if (currentStreak > 0)
+        {
+            <div class="badge bg-warning text-dark fs-6 shadow-sm border border-warning px-3 py-2 rounded-pill">
+                🔥 @currentStreak днів у вогні
+            </div>
+        }
+    </div>
+
+    <div class="row g-2 mb-4">
+        <div class="col-4">
+            <button class="btn btn-primary w-100 h-100 p-3 shadow-sm d-flex flex-column align-items-center justify-content-center"
+                    @onclick="@(() => NavManager.NavigateTo("/workout"))">
+                <span class="fs-3 mb-1">🏋️‍♂️</span>
+                <span class="small fw-bold">Силове</span>
+            </button>
+        </div>
+        <div class="col-4">
+            <button class="btn btn-info text-white w-100 h-100 p-3 shadow-sm d-flex flex-column align-items-center justify-content-center"
+                    @onclick="@(() => NavManager.NavigateTo("/cardio"))">
+                <span class="fs-3 mb-1">🏃‍♂️</span>
+                <span class="small fw-bold">Кардіо</span>
+            </button>
+        </div>
+        <div class="col-4">
+            <button class="btn btn-success w-100 h-100 p-3 shadow-sm d-flex flex-column align-items-center justify-content-center"
+                    @onclick="@(() => NavManager.NavigateTo("/nutrition"))">
+                <span class="fs-3 mb-1">🍽</span>
+                <span class="small fw-bold">Їжа</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm border-0 bg-light mb-4" @onclick="@(() => NavManager.NavigateTo("/nutrition"))" style="cursor: pointer;">
+        <div class="card-body">
+            <h6 class="fw-bold text-dark mb-3">Сьогоднішній раціон</h6>
+
+            <div class="mb-2">
+                <div class="d-flex justify-content-between small fw-bold">
+                    <span class="text-dark">🔥 Ккал</span>
+                    <span>@todayLog.TotalCalories / @target.Calories</span>
+                </div>
+                <div class="progress" style="height: 8px;">
+                    <div class="progress-bar bg-dark" style="width: @(Math.Min(100, (double)todayLog.TotalCalories / target.Calories * 100))%"></div>
+                </div>
+            </div>
+
+            <div class="row g-2 mt-1">
+                <div class="col-6">
+                    <div class="d-flex justify-content-between small fw-bold text-danger mb-1">
+                        <span>Б:</span><span>@todayLog.TotalProtein / @target.Protein</span>
+                    </div>
+                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-danger" style="width: @(Math.Min(100, todayLog.TotalProtein / target.Protein * 100))%"></div></div>
+                </div>
+                <div class="col-6">
+                    <div class="d-flex justify-content-between small fw-bold text-primary mb-1">
+                        <span>💧 Вода:</span><span>@todayLog.WaterMl / @target.WaterMl</span>
+                    </div>
+                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-primary" style="width: @(Math.Min(100, (double)todayLog.WaterMl / target.WaterMl * 100))%"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(lastActivityText))
+    {
+        <div class="alert alert-secondary shadow-sm border-0 d-flex align-items-center mb-4">
+            <span class="fs-4 me-3">⏱</span>
+            <div>
+                <div class="small text-muted fw-bold">Остання активність (@lastActivityDate)</div>
+                <div class="fw-bold text-dark">@lastActivityText</div>
+            </div>
+        </div>
+    }
+
+    <div class="card shadow-sm border-0 mb-4 bg-white">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center border-bottom pb-2 pt-3">
+            <span class="fw-bold text-primary">📈 Моє тіло</span>
+            @if(!showMetricForm)
+            {
+                <button class="btn btn-sm btn-outline-primary py-0 px-2" @onclick="() => showMetricForm = true">+ Записати</button>
+            }
+        </div>
+
+        @if (showMetricForm)
+        {
+            <div class="card-body bg-light border-bottom">
+                <div class="row g-2 align-items-end">
+                    <div class="col-4">
+                        <label class="small text-muted fw-bold">Вага (кг)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm text-center fw-bold" @bind="newWeight" />
+                    </div>
+                    <div class="col-4">
+                        <label class="small text-muted fw-bold">Ріст (см)</label>
+                        <input type="number" class="form-control form-control-sm text-center" @bind="newHeight" />
+                    </div>
+                    <div class="col-4 d-flex gap-1">
+                        <button class="btn btn-sm btn-success w-100 fw-bold" @onclick="SaveMetric">✓</button>
+                        <button class="btn btn-sm btn-outline-secondary w-100" @onclick="() => showMetricForm = false">✕</button>
+                    </div>
+                </div>
+            </div>
+        }
+
+        <div class="card-body px-2 pb-2">
+            <div class="d-flex justify-content-center gap-2 mb-2 mt-1">
+                <button class="btn btn-sm @(activeGraph == "weight" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => activeGraph = "weight")">Вага</button>
+                <button class="btn btn-sm @(activeGraph == "bmi" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => activeGraph = "bmi")">ІМТ</button>
+                <button class="btn btn-sm @(activeGraph == "height" ? "btn-primary" : "btn-outline-primary")" @onclick="@(() => activeGraph = "height")">Ріст</button>
+            </div>
+
+            @if (activeGraph == "weight" && hasWeightData)
+            {
+                <div class="alert alert-success bg-success bg-opacity-10 border-0 py-2 px-3 mt-3 mb-1 text-center" style="border-radius: 12px;">
+                    <div class="small text-muted fw-bold text-uppercase mb-1" style="font-size: 0.7rem;">За останні 30 днів</div>
+                    
+                    <div class="fs-3 fw-bold text-success my-1 d-flex justify-content-center align-items-baseline gap-1" style="line-height: 1;">
+                        <span class="fs-6 text-success opacity-75 fw-normal me-1">Середня:</span>
+                        <span>@(avgWeight30.ToString("0.##"))</span>
+                        <span class="fs-6 text-muted fw-normal">кг</span>
+                    </div>
+                    
+                    @if (minWeight30 != maxWeight30)
+                    {
+                        <div class="small fw-bold text-secondary" style="font-size: 0.75rem;">
+                            Діапазон: <span class="text-dark">@(minWeight30.ToString("0.##"))</span> — <span class="text-dark">@(maxWeight30.ToString("0.##"))</span>
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (activeGraph == "bmi")
+            {
+                <div class="d-flex justify-content-center gap-1 mt-1 mb-2 flex-wrap" style="font-size: 0.65rem;">
+                    <span class="badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">&lt;18.5 (Дефіцит)</span>
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">18.5-24.9 (Норма)</span>
+                    <span class="badge" style="background-color: rgba(253, 126, 20, 0.1); color: #fd7e14; border: 1px solid rgba(253, 126, 20, 0.25);">25-29.9 (Зайва)</span>
+                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25">&ge;30 (Ожиріння)</span>
+                </div>
+            }
+
+            @if (metricsHistory != null && metricsHistory.Any())
+            {
+                var recentMetrics = metricsHistory.OrderBy(m => m.Date).TakeLast(7).ToList();
+                var count = recentMetrics.Count;
+
+                var dataPoints = recentMetrics.Select(m => activeGraph == "weight" ? m.Weight : activeGraph == "bmi" ? m.BMI : m.Height).ToList();
+                var maxV = dataPoints.Max();
+                var minV = dataPoints.Min();
+                var range = maxV - minV;
+                var baseColor = activeGraph == "weight" ? "#198754" : activeGraph == "bmi" ? "#adb5bd" : "#0dcaf0";
+
+                <div class="position-relative pt-4 pb-2 px-1 mt-2 rounded interactive-graph" style="cursor: pointer;" @onclick="OpenHistoryModal">
+
+                    <div class="position-absolute top-0 end-0 z-2" style="margin-top: -5px;">
+                        <div class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-2 py-1 shadow-sm d-flex align-items-center">
+                            <span class="fw-bold me-1" style="font-size: 0.75rem;">Вся історія</span>
+                            <span style="font-size: 1.1rem; line-height: 0.5;">›</span>
+                        </div>
+                    </div>
+
+                    <svg viewBox="0 0 350 140" style="width: 100%; height: 140px; overflow: visible;">
+                        @{
+                            var points = new List<string>();
+                            for (int i = 0; i < count; i++)
+                            {
+                                double x = count == 1 ? 175 : 30 + (i * (290.0 / (count - 1)));
+                                double y = range > 0 ? 100 - ((dataPoints[i] - minV) / range) * 60 : 70;
+                                points.Add($"{x.ToString(CultureInfo.InvariantCulture)},{y.ToString(CultureInfo.InvariantCulture)}");
+                            }
+                            var polylinePoints = string.Join(" ", points);
+                        }
+                        @if (count > 1) { <polyline points="@polylinePoints" fill="none" stroke="@baseColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /> }
+
+                        @for (int i = 0; i < count; i++)
+                        {
+                            var pt = points[i].Split(',');
+                            var sx = pt[0]; var sy = pt[1];
+                            var yVal = Convert.ToDouble(sy, CultureInfo.InvariantCulture);
+                            
+                            var dotColor = activeGraph == "bmi" ? GetBmiColor(dataPoints[i]) : baseColor;
+
+                            <circle cx="@sx" cy="@sy" r="5" fill="#fff" stroke="@dotColor" stroke-width="3" />
+                            @((MarkupString)$"<text x='{sx}' y='{(yVal - 12).ToString(CultureInfo.InvariantCulture)}' text-anchor='middle' font-size='12' font-weight='bold' fill='{dotColor}'>{dataPoints[i]}</text>")
+                            @((MarkupString)$"<text x='{sx}' y='130' text-anchor='middle' font-size='10' fill='#6c757d'>{recentMetrics[i].Date.ToString("dd.MM")}</text>")
+                        }
+                    </svg>
+                </div>
+            }
+            else
+            {
+                <div class="text-center text-muted small my-3">Немає збережених показників</div>
+            }
+        </div>
+    </div>
+</div>
+
+@if (showHistoryModal)
+{
+    <div class="modal fade show" tabindex="-1" style="display: block; background: rgba(0,0,0,0.6); backdrop-filter: blur(2px);" @onclick="CloseHistoryModal">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="height: 85vh;" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 h-100" style="border-radius: 16px;">
+                <div class="modal-header bg-light border-0 pb-3" style="border-radius: 16px 16px 0 0;">
+                    <h5 class="modal-title fw-bold">Вся історія вимірів</h5>
+                    <button type="button" class="btn-close" @onclick="CloseHistoryModal"></button>
+                </div>
+
+                <div class="modal-body bg-light pt-0">
+                    @if (metricsHistory != null && metricsHistory.Any())
+                    {
+                        <div class="d-flex flex-column gap-2">
+                            @foreach (var metric in metricsHistory.OrderByDescending(m => m.Date))
+                            {
+                                <div class="card border-0 shadow-sm" style="border-radius: 12px;">
+                                    <div class="card-body p-3">
+                                        <div class="text-muted small fw-bold mb-2 border-bottom pb-1">
+                                            📅 @metric.Date.ToString("dd MMMM yyyy", new CultureInfo("uk-UA"))
+                                        </div>
+                                        <div class="row text-center g-1">
+                                            <div class="col-4 border-end">
+                                                <div class="small text-muted mb-1" style="font-size: 0.75rem;">Вага</div>
+                                                <div class="fw-bold text-success fs-6">@metric.Weight <span class="small text-muted fw-normal">кг</span></div>
+                                            </div>
+                                            <div class="col-4 border-end">
+                                                <div class="small text-muted mb-1" style="font-size: 0.75rem;">ІМТ</div>
+                                                <div class="fw-bold fs-6" style="color: @GetBmiColor(metric.BMI);">@metric.BMI.ToString("0.1")</div>
+                                                <div class="small" style="font-size: 0.65rem; color: @GetBmiColor(metric.BMI);">@GetBmiLabel(metric.BMI)</div>
+                                            </div>
+                                            <div class="col-4">
+                                                <div class="small text-muted mb-1" style="font-size: 0.75rem;">Ріст</div>
+                                                <div class="fw-bold text-info fs-6">@metric.Height <span class="small text-muted fw-normal">см</span></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<style>
+    .interactive-graph { transition: background-color 0.2s ease-in-out; }
+    .interactive-graph:hover, .interactive-graph:active { background-color: rgba(0, 0, 0, 0.03); }
+</style>
+
+@code {
+    private DailyNutritionLog todayLog = new();
+    private NutritionTarget target = new();
+
+    private string lastActivityText = "";
+    private string lastActivityDate = "";
+    private int currentStreak = 0;
+
+    private List<BodyMetric> metricsHistory = new();
+    private double? newWeight;
+    private double? newHeight;
+    private string activeGraph = "weight";
+    private bool showMetricForm = false;
+
+    private bool showHistoryModal = false;
+
+    private double avgWeight30 = 0;
+    private double minWeight30 = 0;
+    private double maxWeight30 = 0;
+    private bool hasWeightData = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadNutritionSummary();
+        await LoadActivityData();
+        await LoadBodyMetrics();
+    }
+
+    private async Task LoadNutritionSummary()
+    {
+        try
+        {
+            var targets = await DbManager.GetRecords<NutritionTarget>("NutritionTargets");
+            target = targets.FirstOrDefault() ?? new NutritionTarget();
+
+            var logs = await DbManager.GetRecords<DailyNutritionLog>("NutritionLogs");
+            todayLog = logs.FirstOrDefault(l => l.id == DateTime.Now.ToString("yyyy-MM-dd")) ?? new DailyNutritionLog();
+        }
+        catch { }
+    }
+
+    private async Task LoadActivityData()
+    {
+        try
+        {
+            var workouts = await DbManager.GetRecords<WorkoutSession>("WorkoutSessions") ?? new List<WorkoutSession>();
+            var cardio = await DbManager.GetRecords<CardioSession>("CardioSessions") ?? new List<CardioSession>();
+
+            var lastWorkout = workouts.OrderByDescending(w => w.Date).FirstOrDefault();
+            var lastCardio = cardio.OrderByDescending(c => c.Date).FirstOrDefault();
+
+            DateTime? lastDate = null;
+
+            if (lastWorkout != null && (lastCardio == null || lastWorkout.Date >= lastCardio.Date))
+            {
+                lastActivityText = lastWorkout.Title;
+                lastDate = lastWorkout.Date;
+            }
+            else if (lastCardio != null)
+            {
+                lastActivityText = $"{lastCardio.Type} ({lastCardio.DistanceKm} км)";
+                lastDate = lastCardio.Date;
+            }
+
+            if (lastDate.HasValue)
+            {
+                if (lastDate.Value.Date == DateTime.Now.Date) lastActivityDate = "Сьогодні";
+                else if (lastDate.Value.Date == DateTime.Now.AddDays(-1).Date) lastActivityDate = "Вчора";
+                else lastActivityDate = lastDate.Value.ToString("dd.MM.yy");
+            }
+
+            var allDates = workouts.Select(w => w.Date.Date)
+                                   .Concat(cardio.Select(c => c.Date.Date))
+                                   .Distinct()
+                                   .OrderByDescending(d => d)
+                                   .ToList();
+
+            if (allDates.Any())
+            {
+                var today = DateTime.Now.Date;
+                var checkDate = today;
+
+                if (allDates.Contains(today) || allDates.Contains(today.AddDays(-1)))
+                {
+                    if (!allDates.Contains(today)) checkDate = today.AddDays(-1);
+
+                    foreach (var date in allDates.Where(d => d <= checkDate))
+                    {
+                        if (date == checkDate)
+                        {
+                            currentStreak++;
+                            checkDate = checkDate.AddDays(-1);
+                        }
+                        else break;
+                    }
+                }
+            }
+        }
+        catch { }
+    }
+
+    private async Task LoadBodyMetrics()
+    {
+        try
+        {
+            metricsHistory = await DbManager.GetRecords<BodyMetric>("BodyMetrics");
+            if (metricsHistory != null && metricsHistory.Any())
+            {
+                var last = metricsHistory.OrderByDescending(m => m.Date).First();
+                newWeight = last.Weight;
+                newHeight = last.Height;
+
+                var last30Days = metricsHistory.Where(m => m.Date >= DateTime.Now.AddDays(-30)).ToList();
+                
+                if (last30Days.Any())
+                {
+                    avgWeight30 = last30Days.Average(m => m.Weight);
+                    minWeight30 = last30Days.Min(m => m.Weight);
+                    maxWeight30 = last30Days.Max(m => m.Weight);
+                }
+                else
+                {
+                    avgWeight30 = last.Weight;
+                    minWeight30 = last.Weight;
+                    maxWeight30 = last.Weight;
+                }
+                hasWeightData = true;
+            }
+        }
+        catch { }
+    }
+
+    private async Task SaveMetric()
+    {
+        if (newWeight.HasValue && newHeight.HasValue && newHeight > 0)
+        {
+            var metric = new BodyMetric { Weight = newWeight.Value, Height = newHeight.Value, Date = DateTime.Now };
+            await DbManager.AddRecord(new StoreRecord<BodyMetric> { Storename = "BodyMetrics", Data = metric });
+
+            showMetricForm = false;
+            await LoadBodyMetrics();
+        }
+    }
+
+    private string GetBmiColor(double bmi)
+    {
+        if (bmi < 18.5) return "#0dcaf0"; 
+        if (bmi < 25.0) return "#198754"; 
+        if (bmi < 30.0) return "#fd7e14"; 
+        return "#dc3545"; 
+    }
+
+    private string GetBmiLabel(double bmi)
+    {
+        if (bmi < 18.5) return "Дефіцит";
+        if (bmi < 25.0) return "Норма";
+        if (bmi < 30.0) return "Зайва вага";
+        return "Ожиріння";
+    }
+
+    private void OpenHistoryModal()
+    {
+        showHistoryModal = true;
+    }
+
+    private void CloseHistoryModal()
+    {
+        showHistoryModal = false;
+    }
+}

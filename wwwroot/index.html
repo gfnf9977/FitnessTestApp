@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>FitnessTestApp</title>
+    <base href="/" />
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <link href="FitnessTestApp.styles.css" rel="stylesheet" />
+    <link href="manifest.webmanifest" rel="manifest" />
+    <link rel="apple-touch-icon" sizes="512x512" href="icon-512.png" />
+    <link rel="apple-touch-icon" sizes="192x192" href="icon-192.png" />
+</head>
+
+<body>
+    <div id="app">
+        <svg class="loading-progress">
+            <circle r="40%" cx="50%" cy="50%" />
+            <circle r="40%" cx="50%" cy="50%" />
+        </svg>
+        <div class="loading-progress-text"></div>
+    </div>
+
+    <div id="blazor-error-ui">
+        An unhandled error has occurred.
+        <a href="." class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+    <script src="_framework/blazor.webassembly.js"></script>
+    <script src="_content/TG.Blazor.IndexedDB/indexedDb.Blazor.js"></script>
+    <script>navigator.serviceWorker.register('service-worker.js');</script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        window.leafletMap = {
+            map: null,
+            polyline: null,
+            points: [],
+            markers: [],
+            distance: 0,
+            init: function (mapId) {
+                if (this.map) { this.map.remove(); }
+                this.points = [];
+                this.markers = [];
+                this.distance = 0;
+
+                this.map = L.map(mapId).setView([51.4982, 31.2893], 13);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(this.map);
+
+                this.polyline = L.polyline([], {color: '#0d6efd', weight: 4}).addTo(this.map);
+
+                this.map.on('click', function(e) {
+                    if (window.leafletMap.points.length > 0) {
+                        var lastPoint = window.leafletMap.points[window.leafletMap.points.length - 1];
+                        window.leafletMap.distance += lastPoint.distanceTo(e.latlng);
+                    }
+                    window.leafletMap.points.push(e.latlng);
+                    window.leafletMap.polyline.addLatLng(e.latlng);
+
+                    var marker = L.circleMarker(e.latlng, {radius: 5, color: '#dc3545', fillColor: '#fff', fillOpacity: 1}).addTo(window.leafletMap.map);
+                    window.leafletMap.markers.push(marker);
+                });
+            },
+            getDistanceKm: function() {
+                return (this.distance / 1000).toFixed(2);
+            },
+            clearMap: function() {
+                this.points = [];
+                this.distance = 0;
+                if (this.polyline) this.polyline.setLatLngs([]);
+                this.markers.forEach(m => m.remove());
+                this.markers = [];
+            },
+            loadGpxRoute: function(points) {
+                this.clearMap();
+                if (!points || points.length === 0) return "0";
+                var latlngs = points.map(function(p) { return [p.lat, p.lng]; });
+                this.polyline = L.polyline(latlngs, {color: '#0d6efd', weight: 4}).addTo(this.map);
+                this.map.fitBounds(this.polyline.getBounds());
+                var totalDist = 0;
+                for (var i = 0; i < latlngs.length - 1; i++) {
+                    totalDist += this.map.distance(latlngs[i], latlngs[i+1]);
+                }
+                this.distance = totalDist;
+                return (totalDist / 1000).toFixed(2);
+            }
+        };
+    </script>
+</body>
+
+</html>

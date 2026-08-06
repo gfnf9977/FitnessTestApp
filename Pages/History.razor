@@ -1,0 +1,367 @@
+@page "/history"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@inject IndexedDBManager DbManager
+
+<PageTitle>Історія прогресу</PageTitle>
+
+<div class="container mt-3 mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="mb-0 fw-bold">📅 Журнал прогресу</h3>
+        
+        @if (!string.IsNullOrEmpty(selectedExerciseId) || selectedDate.HasValue || !string.IsNullOrWhiteSpace(exerciseSearchQuery))
+        {
+            <button class="btn btn-sm btn-primary shadow-sm fw-bold px-3" style="border-radius: 20px;" @onclick="ClearFilters">
+                <span class="me-1">✕</span> Показати все
+            </button>
+        }
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="text-center text-muted my-5">Завантаження бази...</div>
+    }
+    else if (!uniqueDates.Any())
+    {
+        <div class="alert alert-light text-center border-dashed">
+            Ще немає жодного збереженого тренування.
+        </div>
+    }
+    else
+    {
+        @* БЛОК АНАЛІТИКИ ТА ГРАФІКА *@
+        @if (!string.IsNullOrEmpty(selectedExerciseId) && chartData.Any())
+        {
+            <div class="card shadow-sm border-0 mb-4 bg-primary bg-opacity-10" style="border-radius: 16px;">
+                <div class="card-body pb-2">
+                    <h6 class="fw-bold text-primary mb-1">📈 Аналітика: @uniqueExercises.FirstOrDefault(e => e.Id == selectedExerciseId).Name</h6>
+                    
+                    @* ДИНАМІЧНИЙ ОПИС ГРАФІКА *@
+                    <p class="small text-muted mb-3">@chartDescription</p>
+                    
+                    @if (chartData.Count > 1)
+                    {
+                        var pointsString = string.Join(" ", chartData.Select(d => 
+                            $"{d.X.ToString(System.Globalization.CultureInfo.InvariantCulture)},{d.Y.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
+
+                        <div style="height: 150px; width: 100%; position: relative; overflow: hidden;">
+                            <svg viewBox="0 0 100 40" class="w-100 h-100" preserveAspectRatio="none">
+                                <polyline fill="none" stroke="#0d6efd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                                          points="@pointsString" />
+                                
+                                @foreach (var pt in chartData)
+                                {
+                                    var cx = pt.X.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    var cy = pt.Y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                                    
+                                    <circle cx="@cx" cy="@cy" r="1.5" fill="#fff" stroke="#0d6efd" stroke-width="1" />
+                                    
+                                    @DrawSvgText(pt.X, pt.Y - 2.5, pt.Value.ToString("0"), "3", "#495057", "bold")
+                                    @DrawSvgText(pt.X, 44, pt.Label, "2.5", "#adb5bd", "normal")
+                                }
+                            </svg>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="text-center text-muted small py-3">Недостатньо даних для графіка (потрібно мінімум 2 тренування)</div>
+                    }
+                </div>
+            </div>
+        }
+
+        @* --- БЛОК ПОШУКУ --- *@
+        @if (string.IsNullOrEmpty(selectedExerciseId) && !selectedDate.HasValue)
+        {
+            <div class="card shadow-sm border-0 mb-3" style="border-radius: 12px;">
+                <div class="card-body p-2">
+                    <div class="input-group input-group-sm">
+                        <span class="input-group-text bg-white border-0 text-muted fs-6">🔍</span>
+                        <input type="text" class="form-control border-0 shadow-none ps-0" 
+                               placeholder="Швидкий пошук вправи в історії..." 
+                               @bind="exerciseSearchQuery" @bind:event="oninput" />
+                        @if (!string.IsNullOrWhiteSpace(exerciseSearchQuery))
+                        {
+                            <button class="btn btn-link text-muted p-1 me-1 text-decoration-none" @onclick="@(() => exerciseSearchQuery = "")">✕</button>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @* --- ДЕСКТОПНА ТАБЛИЦЯ --- *@
+        <div class="card shadow-sm border-0 @(!string.IsNullOrEmpty(selectedExerciseId) ? "d-none d-md-block" : "")" style="border-radius: 12px; overflow: hidden;">
+            <div class="table-responsive" style="max-height: 70vh;">
+                <table class="table table-bordered mb-0 text-center align-middle" style="font-size: 0.85rem;">
+                    <thead class="bg-light" style="position: sticky; top: 0; z-index: 2;">
+                        <tr>
+                            <th class="text-start sticky-col bg-light border-bottom border-end shadow-sm" style="min-width: 140px; z-index: 3;">
+                                Вправа
+                            </th>
+                            @foreach (var date in GetFilteredDates())
+                            {
+                                var isDateSelected = selectedDate == date;
+                                <th class="text-nowrap px-3 border-bottom date-cell @(isDateSelected ? "bg-primary text-white" : "bg-light text-dark")" 
+                                    style="min-width: 100px;" @onclick="() => ToggleDateFilter(date)">
+                                    
+                                    <div class="fw-bold @(isDateSelected ? "text-white" : "text-dark")">@date.ToString("dd.MM")</div>
+                                    <div class="small fw-normal opacity-75" style="font-size: 0.7rem;">@date.ToString("ddd")</div>
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var exercise in GetFilteredExercises())
+                        {
+                            var isSelected = selectedExerciseId == exercise.Id;
+                            <tr>
+                                <td class="text-start sticky-col border-end shadow-sm fw-bold exercise-cell @(isSelected ? "bg-primary text-white" : "bg-white text-dark")" 
+                                    @onclick="() => ToggleExerciseFilter(exercise.Id)">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <span>@exercise.Name</span>
+                                        @if (!isSelected)
+                                        {
+                                            <span class="text-muted small ms-2 opacity-25" style="font-size: 0.7rem;">🔍</span>
+                                        }
+                                    </div>
+                                </td>
+                                
+                                @foreach (var date in GetFilteredDates())
+                                {
+                                    <td class="text-nowrap px-2">
+                                        @GetCellData(date, exercise.Id)
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        @* --- МОБІЛЬНА ТАБЛИЦЯ --- *@
+        @if (!string.IsNullOrEmpty(selectedExerciseId))
+        {
+            var activeExercise = uniqueExercises.FirstOrDefault(e => e.Id == selectedExerciseId);
+            var activeDates = GetFilteredDates().ToList();
+
+            <div class="d-block d-md-none card shadow-sm border-0" style="border-radius: 12px; overflow: hidden;">
+                <table class="table table-bordered mb-0 align-middle text-center" style="font-size: 0.85rem;">
+                    <thead class="bg-light">
+                        <tr>
+                            <th class="border-end" style="width: 35%;">Вправа</th>
+                            <th>Підходи</th>
+                            <th style="width: 25%;">Дата</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < activeDates.Count; i++)
+                        {
+                            var date = activeDates[i];
+                            <tr>
+                                @if (i == 0)
+                                {
+                                    <td rowspan="@activeDates.Count" class="bg-primary text-white fw-bold exercise-cell align-middle p-2"
+                                        @onclick="ClearFilters" style="cursor: pointer;">
+                                        @activeExercise.Name
+                                        <div class="mt-2 opacity-75 small fw-normal">✕ Назад</div>
+                                    </td>
+                                }
+                                
+                                <td class="text-start p-2" style="white-space: normal;">
+                                    @GetCellData(date, activeExercise.Id)
+                                </td>
+                                
+                                <td class="text-muted px-1" style="font-size: 0.75rem;">
+                                    <div class="fw-bold text-dark">@date.ToString("dd.MM")</div>
+                                    <div>@date.ToString("ddd")</div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    }
+</div>
+
+<style>
+    .sticky-col { position: sticky; left: 0; }
+    .sticky-col.shadow-sm { box-shadow: 2px 0 5px -2px rgba(0,0,0,0.15) !important; }
+    .empty-cell { color: #dee2e6; }
+    
+    .exercise-cell, .date-cell { cursor: pointer; transition: all 0.2s ease; }
+    .exercise-cell.bg-white:hover, .date-cell.bg-light:hover { background-color: #e9ecef !important; }
+</style>
+
+@code {
+    private List<WorkoutSession> allSessions = new();
+    private List<DateTime> uniqueDates = new();
+    private List<(string Id, string Name)> uniqueExercises = new();
+    private bool isLoading = true;
+
+    private string selectedExerciseId = "";
+    private DateTime? selectedDate = null;
+    private string exerciseSearchQuery = "";
+    private string chartDescription = ""; // Динамічний текст для графіка
+
+    private List<(double X, double Y, string Label, double Value)> chartData = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        try
+        {
+            allSessions = await DbManager.GetRecords<WorkoutSession>("WorkoutSessions") ?? new();
+
+            uniqueDates = allSessions
+                .Select(s => s.Date.Date)
+                .Distinct()
+                .OrderByDescending(d => d)
+                .ToList();
+
+            uniqueExercises = allSessions
+                .SelectMany(s => s.Exercises)
+                .GroupBy(e => new { e.ExerciseId, e.ExerciseName })
+                .Select(g => (g.Key.ExerciseId, g.Key.ExerciseName))
+                .OrderBy(e => e.ExerciseName)
+                .ToList();
+        }
+        catch { }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void ToggleExerciseFilter(string exerciseId)
+    {
+        selectedDate = null; 
+        selectedExerciseId = selectedExerciseId == exerciseId ? "" : exerciseId;
+        
+        if (!string.IsNullOrEmpty(selectedExerciseId))
+            CalculateChartData();
+    }
+
+    private void ToggleDateFilter(DateTime date)
+    {
+        selectedExerciseId = ""; 
+        selectedDate = selectedDate == date ? null : date;
+    }
+
+    private void ClearFilters()
+    {
+        selectedExerciseId = "";
+        selectedDate = null;
+        exerciseSearchQuery = "";
+    }
+
+    private IEnumerable<(string Id, string Name)> GetFilteredExercises()
+    {
+        IEnumerable<(string Id, string Name)> exercises;
+
+        if (!string.IsNullOrEmpty(selectedExerciseId))
+            exercises = uniqueExercises.Where(e => e.Id == selectedExerciseId);
+        else if (selectedDate.HasValue)
+            exercises = uniqueExercises.Where(e => allSessions.Any(s => s.Date.Date == selectedDate.Value && s.Exercises.Any(ex => ex.ExerciseId == e.Id && ex.Sets.Any(set => set.Weight > 0 || set.Reps > 0))));
+        else
+            exercises = uniqueExercises;
+
+        if (!string.IsNullOrWhiteSpace(exerciseSearchQuery))
+            exercises = exercises.Where(e => e.Name.Contains(exerciseSearchQuery, StringComparison.OrdinalIgnoreCase));
+
+        return exercises;
+    }
+
+    private IEnumerable<DateTime> GetFilteredDates()
+    {
+        if (selectedDate.HasValue) return new List<DateTime> { selectedDate.Value };
+        if (!string.IsNullOrEmpty(selectedExerciseId))
+            return uniqueDates.Where(date => allSessions.Any(s => s.Date.Date == date && s.Exercises.Any(e => e.ExerciseId == selectedExerciseId && e.Sets.Any(set => set.Weight > 0 || set.Reps > 0))));
+        return uniqueDates;
+    }
+
+    private RenderFragment GetCellData(DateTime date, string exerciseId)
+    {
+        var sessionsOnDate = allSessions.Where(s => s.Date.Date == date);
+        var matchingExercises = sessionsOnDate.SelectMany(s => s.Exercises.Where(e => e.ExerciseId == exerciseId));
+        var allSets = matchingExercises.SelectMany(e => e.Sets).Where(s => s.Weight > 0 || s.Reps > 0).ToList();
+
+        if (!allSets.Any())
+            return builder => builder.AddMarkupContent(0, "<span class='empty-cell'>—</span>");
+
+        // РОЗУМНЕ ФОРМАТУВАННЯ: Якщо вага 0, пишемо просто кількість повторень
+        var setsString = string.Join("<br/>", allSets.Select(s => 
+            s.Weight > 0 
+            ? $"<span class='fw-medium text-primary'>{s.Weight}</span>×{s.Reps}" 
+            : $"<span class='fw-bold text-success'>{s.Reps}</span> <span class='small text-muted opacity-75'>повт</span>"
+        ));
+        
+        return builder => builder.AddMarkupContent(0, setsString);
+    }
+    
+    private void CalculateChartData()
+    {
+        chartData.Clear();
+        var rawData = new List<(DateTime Date, double Volume)>();
+        var datesWithExercise = GetFilteredDates().OrderBy(d => d).ToList();
+
+        // 1. РОЗУМНА ПЕРЕВІРКА: Чи це вправа з власною вагою?
+        var allSetsForThisExercise = allSessions
+            .SelectMany(s => s.Exercises.Where(e => e.ExerciseId == selectedExerciseId))
+            .SelectMany(e => e.Sets)
+            .Where(s => s.Weight > 0 || s.Reps > 0)
+            .ToList();
+
+        // Якщо жодного разу не використовували вагу > 0, вважаємо це вправою з власною вагою
+        bool isBodyweight = allSetsForThisExercise.Any() && allSetsForThisExercise.All(s => s.Weight == 0);
+
+        // Змінюємо текст під графіком
+        // Змінюємо текст під графіком
+        chartDescription = isBodyweight 
+            ? "Графік показує максимальну кількість повторень в одному підході." 
+            : "Графік показує максимальну робочу вагу за тренування.";
+
+        // 2. РАХУЄМО ДАНІ ЗАЛЕЖНО ВІД ТИПУ ВПРАВИ
+        foreach (var date in datesWithExercise)
+        {
+            var setsOnDate = allSessions
+                .Where(s => s.Date.Date == date)
+                .SelectMany(s => s.Exercises.Where(e => e.ExerciseId == selectedExerciseId))
+                .SelectMany(e => e.Sets)
+                .Where(s => s.Weight > 0 || s.Reps > 0)
+                .ToList();
+
+            if (!setsOnDate.Any()) continue;
+
+            // Тепер беремо МАКСИМУМ замість СУМИ
+            double metricValue = isBodyweight 
+                ? setsOnDate.Max(set => set.Reps) 
+                : setsOnDate.Max(set => set.Weight);
+
+            if (metricValue > 0)
+                rawData.Add((date, metricValue));
+        }
+
+        if (rawData.Count < 2) return; 
+
+        double minVol = rawData.Min(d => d.Volume);
+        double maxVol = rawData.Max(d => d.Volume);
+        double rangeVol = maxVol - minVol == 0 ? 1 : maxVol - minVol;
+        double stepX = 90.0 / (rawData.Count - 1);
+
+        for (int i = 0; i < rawData.Count; i++)
+        {
+            double x = 5 + (i * stepX);
+            double y = 35 - ((rawData[i].Volume - minVol) / rangeVol * 25); 
+            chartData.Add((x, y, rawData[i].Date.ToString("dd.MM"), rawData[i].Volume));
+        }
+    }
+
+    private MarkupString DrawSvgText(double x, double y, string text, string fontSize, string fill, string fontWeight)
+    {
+        var xStr = x.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var yStr = y.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return (MarkupString)$"<text x='{xStr}' y='{yStr}' font-size='{fontSize}' fill='{fill}' text-anchor='middle' font-weight='{fontWeight}'>{text}</text>";
+    }
+}

@@ -1,0 +1,215 @@
+@page "/standards"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@inject IndexedDBManager DbManager
+
+<PageTitle>Нормативи та Калькулятор</PageTitle>
+
+<div class="container mt-4 mb-5">
+    <h2 class="mb-3 fw-bold">Аналітика та Нормативи</h2>
+
+    @* КАЛЬКУЛЯТОР 1RM *@
+    @if (activeDiscipline != "total")
+    {
+        <div class="card shadow-sm mb-4 border-primary bg-light" style="border-width: 2px;">
+            <div class="card-body">
+                <h5 class="fw-bold text-primary mb-1">🔢 Калькулятор максимуму (1RM)</h5>
+                <p class="text-muted small mb-3">Дізнайся свою максимальну вагу на 1 повторення (за формулою Еплі).</p>
+
+                <div class="row g-2 align-items-center">
+                    <div class="col-4">
+                        <label class="small text-muted fw-bold">Вага (кг)</label>
+                        <input type="number" step="0.5" class="form-control text-center fw-bold" @bind="calcWeight" @bind:event="oninput" />
+                    </div>
+                    <div class="col-4">
+                        <label class="small text-muted fw-bold">Повтори</label>
+                        <input type="number" class="form-control text-center fw-bold" @bind="calcReps" @bind:event="oninput" />
+                    </div>
+                    <div class="col-4 text-center d-flex flex-column justify-content-end" style="height: 100%;">
+                        <label class="small text-muted fw-bold">На 1 раз:</label>
+                        <div class="h4 mb-0 fw-bold text-success">@GetEstimated1RM() <span class="fs-6">кг</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    @* НОРМАТИВИ *@
+    <h5 class="fw-bold mb-3">Стандарти (RAW, Чоловіки)</h5>
+
+    @* Горизонтальний скрол для кнопок, якщо не влазять на екрані телефона *@
+    <div class="d-flex overflow-auto pb-2 mb-3 gap-2" style="white-space: nowrap;">
+        <button class="btn @(activeDiscipline == "bench" ? "btn-primary" : "btn-outline-primary") fw-bold"
+                @onclick="@(() => activeDiscipline = "bench")">Жим</button>
+        <button class="btn @(activeDiscipline == "squat" ? "btn-primary" : "btn-outline-primary") fw-bold"
+                @onclick="@(() => activeDiscipline = "squat")">Присід</button>
+        <button class="btn @(activeDiscipline == "deadlift" ? "btn-primary" : "btn-outline-primary") fw-bold"
+                @onclick="@(() => activeDiscipline = "deadlift")">Тяга</button>
+        <button class="btn @(activeDiscipline == "bicep" ? "btn-primary" : "btn-outline-primary") fw-bold"
+                @onclick="@(() => activeDiscipline = "bicep")">Біцепс</button>
+        <button class="btn @(activeDiscipline == "total" ? "btn-dark" : "btn-outline-dark") fw-bold"
+                @onclick="@(() => activeDiscipline = "total")">Сума</button>
+    </div>
+
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover table-borderless align-middle text-center mb-0" style="min-width: 500px;">
+                <thead class="table-light border-bottom">
+                    <tr>
+                        <th class="text-secondary text-start ps-3">Кат. (кг)</th>
+                        <th class="text-muted">ІІІ</th>
+                        <th class="text-muted">ІІ</th>
+                        <th class="text-muted">І</th>
+                        <th class="text-primary">КМС</th>
+                        <th class="text-danger">МС</th>
+                        <th class="text-dark fw-bold">МСМК</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in GetActiveTable())
+                    {
+                        bool isMyCategory = myCurrentWeight > 0 && myCurrentWeight <= row.WeightClass && myCurrentWeight > (row.WeightClass - 10);
+
+                        <tr class="@(isMyCategory ? "table-success border-success" : "border-bottom")" style="@(isMyCategory ? "border-width: 2px;" : "")">
+                            <td class="fw-bold text-start ps-3 @(isMyCategory ? "text-success" : "text-secondary")">
+                                до @row.WeightClass
+                                @if(isMyCategory) { <span class="badge bg-success ms-1">Ти</span> }
+                            </td>
+                            <td class="small text-muted">@row.Class3</td>
+                            <td class="small text-muted">@row.Class2</td>
+                            <td class="small text-muted">@row.Class1</td>
+                            <td class="fw-bold text-primary">@row.CMS</td>
+                            <td class="fw-bold text-danger">@row.MS</td>
+                            <td class="fw-bold text-dark">@row.MSIC</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string activeDiscipline = "bench";
+    private double myCurrentWeight = 0;
+
+    // Змінні для калькулятора
+    private double? calcWeight;
+    private int? calcReps;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var metrics = await DbManager.GetRecords<BodyMetric>("BodyMetrics");
+            if (metrics.Any())
+            {
+                myCurrentWeight = metrics.OrderByDescending(m => m.Date).First().Weight;
+            }
+        }
+        catch { }
+    }
+
+    // Формула Еплі для 1RM
+    // Розумний калькулятор 1RM з двома формулами
+    private string GetEstimated1RM()
+    {
+        if (calcWeight.HasValue && calcWeight > 0 && calcReps.HasValue && calcReps > 0)
+        {
+            // Якщо зробив на 1 раз, то це і є максимум
+            if (calcReps == 1) return calcWeight.Value.ToString("0.#");
+
+            double rm = 0;
+
+            // Якщо вибрано Присід або Тягу — використовуємо Бжицкі
+            if (activeDiscipline == "squat" || activeDiscipline == "deadlift")
+            {
+                // Захист: формула Бжицкі ламається при 37+ повтореннях
+                if (calcReps.Value >= 37) return "Макс. 36 повт.";
+                rm = calcWeight.Value * (36.0 / (37.0 - calcReps.Value));
+            }
+            // Для Жиму та Біцепса — формула Еплі
+            else
+            {
+                rm = calcWeight.Value * (1.0 + (calcReps.Value / 30.0));
+            }
+
+            // Округлюємо до найближчих 2.5 кг
+            return (Math.Round(rm / 2.5) * 2.5).ToString("0.#");
+        }
+        return "0";
+    }
+
+    private class StandardRow
+    {
+        public double WeightClass { get; set; }
+        public double Class3 { get; set; }
+        public double Class2 { get; set; }
+        public double Class1 { get; set; }
+        public double CMS { get; set; }
+        public double MS { get; set; }
+        public double MSIC { get; set; }
+    }
+
+    private List<StandardRow> benchStandards = new()
+    {
+        new StandardRow { WeightClass = 67.5, Class3 = 75, Class2 = 85, Class1 = 97.5, CMS = 115, MS = 132.5, MSIC = 152.5 },
+        new StandardRow { WeightClass = 75.0, Class3 = 82.5, Class2 = 95, Class1 = 107.5, CMS = 127.5, MS = 145, MSIC = 167.5 },
+        new StandardRow { WeightClass = 82.5, Class3 = 90, Class2 = 105, Class1 = 117.5, CMS = 140, MS = 157.5, MSIC = 180 },
+        new StandardRow { WeightClass = 90.0, Class3 = 97.5, Class2 = 112.5, Class1 = 127.5, CMS = 150, MS = 170, MSIC = 192.5 },
+        new StandardRow { WeightClass = 100.0, Class3 = 105, Class2 = 120, Class1 = 135, CMS = 160, MS = 182.5, MSIC = 207.5 },
+        new StandardRow { WeightClass = 110.0, Class3 = 110, Class2 = 127.5, Class1 = 142.5, CMS = 170, MS = 192.5, MSIC = 220 }
+    };
+
+    private List<StandardRow> squatStandards = new()
+    {
+        new StandardRow { WeightClass = 67.5, Class3 = 105, Class2 = 120, Class1 = 135, CMS = 155, MS = 175, MSIC = 200 },
+        new StandardRow { WeightClass = 75.0, Class3 = 115, Class2 = 130, Class1 = 150, CMS = 170, MS = 190, MSIC = 220 },
+        new StandardRow { WeightClass = 82.5, Class3 = 125, Class2 = 145, Class1 = 165, CMS = 185, MS = 205, MSIC = 240 },
+        new StandardRow { WeightClass = 90.0, Class3 = 135, Class2 = 155, Class1 = 175, CMS = 195, MS = 220, MSIC = 255 },
+        new StandardRow { WeightClass = 100.0, Class3 = 145, Class2 = 165, Class1 = 185, CMS = 205, MS = 230, MSIC = 265 },
+        new StandardRow { WeightClass = 110.0, Class3 = 150, Class2 = 170, Class1 = 195, CMS = 215, MS = 240, MSIC = 275 }
+    };
+
+    private List<StandardRow> deadliftStandards = new()
+    {
+        new StandardRow { WeightClass = 67.5, Class3 = 130, Class2 = 145, Class1 = 165, CMS = 190, MS = 215, MSIC = 245 },
+        new StandardRow { WeightClass = 75.0, Class3 = 140, Class2 = 160, Class1 = 180, CMS = 205, MS = 230, MSIC = 260 },
+        new StandardRow { WeightClass = 82.5, Class3 = 155, Class2 = 175, Class1 = 195, CMS = 220, MS = 245, MSIC = 280 },
+        new StandardRow { WeightClass = 90.0, Class3 = 165, Class2 = 185, Class1 = 210, CMS = 235, MS = 260, MSIC = 295 },
+        new StandardRow { WeightClass = 100.0, Class3 = 175, Class2 = 195, Class1 = 220, CMS = 245, MS = 275, MSIC = 310 },
+        new StandardRow { WeightClass = 110.0, Class3 = 180, Class2 = 205, Class1 = 230, CMS = 255, MS = 285, MSIC = 320 }
+    };
+
+    private List<StandardRow> bicepStandards = new()
+    {
+        new StandardRow { WeightClass = 67.5, Class3 = 35, Class2 = 40, Class1 = 45, CMS = 52.5, MS = 60, MSIC = 70 },
+        new StandardRow { WeightClass = 75.0, Class3 = 37.5, Class2 = 45, Class1 = 50, CMS = 57.5, MS = 65, MSIC = 75 },
+        new StandardRow { WeightClass = 82.5, Class3 = 42.5, Class2 = 47.5, Class1 = 55, CMS = 62.5, MS = 72.5, MSIC = 80 },
+        new StandardRow { WeightClass = 90.0, Class3 = 45, Class2 = 52.5, Class1 = 57.5, CMS = 67.5, MS = 77.5, MSIC = 85 },
+        new StandardRow { WeightClass = 100.0, Class3 = 47.5, Class2 = 55, Class1 = 62.5, CMS = 70, MS = 82.5, MSIC = 90 },
+        new StandardRow { WeightClass = 110.0, Class3 = 50, Class2 = 57.5, Class1 = 65, CMS = 75, MS = 85, MSIC = 95 }
+    };
+
+    private List<StandardRow> totalStandards = new()
+    {
+        new StandardRow { WeightClass = 67.5, Class3 = 310, Class2 = 350, Class1 = 397.5, CMS = 447.5, MS = 512.5, MSIC = 590 },
+        new StandardRow { WeightClass = 75.0, Class3 = 337.5, Class2 = 385, Class1 = 437.5, CMS = 495, MS = 565, MSIC = 645 },
+        new StandardRow { WeightClass = 82.5, Class3 = 370, Class2 = 425, Class1 = 477.5, CMS = 537.5, MS = 615, MSIC = 700 },
+        new StandardRow { WeightClass = 90.0, Class3 = 397.5, Class2 = 452.5, Class1 = 512.5, CMS = 575, MS = 657.5, MSIC = 745 },
+        new StandardRow { WeightClass = 100.0, Class3 = 425, Class2 = 480, Class1 = 540, CMS = 610, MS = 700, MSIC = 785 },
+        new StandardRow { WeightClass = 110.0, Class3 = 440, Class2 = 502.5, Class1 = 567.5, CMS = 640, MS = 735, MSIC = 820 }
+    };
+
+    private List<StandardRow> GetActiveTable()
+    {
+        return activeDiscipline switch
+        {
+            "squat" => squatStandards,
+            "deadlift" => deadliftStandards,
+            "bicep" => bicepStandards,
+            "total" => totalStandards,
+            _ => benchStandards
+        };
+    }
+}

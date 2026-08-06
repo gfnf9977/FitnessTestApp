@@ -1,0 +1,431 @@
+@page "/workout"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@using System.Text.Json
+@inject IndexedDBManager DbManager
+@inject NavigationManager NavManager
+@inject IJSRuntime JSRuntime
+<PageTitle>Запис тренування</PageTitle>
+<div class="container mt-3 mb-5">
+    <div class="card shadow-sm border-0 bg-primary text-white mb-3" style="border-radius: 12px;">
+        <div class="card-body">
+            <input type="text" class="form-control form-control-lg bg-transparent border-0 text-white fw-bold px-0 shadow-none"
+                   style="font-size: 1.5rem;" @bind="currentSession.Title" @bind:after="AutoSave" placeholder="Назва (напр. День ніг)" />
+           
+            <div class="d-flex align-items-center mt-2 text-white-50">
+                <span class="fs-5 me-2">📅</span>
+                <input type="date" class="form-control form-control-sm bg-transparent border-0 text-white shadow-none p-0"
+                       @bind="currentSession.Date" @bind:after="AutoSave" />
+            </div>
+        </div>
+    </div>
+    <div class="d-flex justify-content-between align-items-center mb-3 px-1">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="fullBodySwitch" @bind="isFullBodyMode">
+            <label class="form-check-label fw-bold small text-secondary" for="fullBodySwitch">Режим "Фулбаді"</label>
+        </div>
+        <button class="btn btn-sm btn-link text-muted p-0 text-decoration-none" @onclick="() => showInfoModal = true">ⓘ Стратегія</button>
+    </div>
+    @if (isFullBodyMode)
+    {
+        <div class="d-flex overflow-auto gap-2 mb-4 pb-1" style="white-space: nowrap; scrollbar-width: none;">
+            @foreach (var target in fullBodyTargets)
+            {
+                var current = GetSetsCount(target.Key);
+                var isComplete = current >= target.Value;
+                var overLimit = current > target.Value;
+                var badgeClass = overLimit ? "bg-warning text-dark border-warning" : (isComplete ? "bg-success text-white border-success" : "bg-light text-dark border");
+                <div class="badge rounded-pill px-3 py-2 @badgeClass" style="font-size: 0.85rem; transition: all 0.3s;">
+                    @target.Key: @current / @target.Value
+                </div>
+            }
+        </div>
+    }
+    @if (currentSession.Exercises.Any())
+    {
+        <div class="d-flex flex-column gap-3 mb-4">
+            @foreach (var workoutEx in currentSession.Exercises)
+            {
+                var catalogEx = ExerciseCatalog.GetAllExercises().FirstOrDefault(e => e.Id == workoutEx.ExerciseId);
+                var exName = catalogEx?.Name ?? workoutEx.ExerciseName;
+                var exImage = catalogEx?.ImageUrl ?? "https://via.placeholder.com/50?text=No+Photo";
+                var exGroup = catalogEx?.MuscleGroup ?? "Інше";
+                <div class="card shadow-sm border-0" style="border-radius: 12px;">
+                    <div class="card-header bg-white border-bottom-0 d-flex align-items-center pt-3 pb-2" style="border-radius: 12px 12px 0 0;">
+                        <div style="width: 50px; height: 50px; flex-shrink: 0; overflow: hidden; border-radius: 8px;" class="bg-light me-3">
+                            <img src="@exImage" alt="@exName" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.src='https://via.placeholder.com/50';" />
+                        </div>
+                        <div class="flex-grow-1">
+                            <h6 class="mb-0 fw-bold text-dark" style="line-height: 1.2;">@exName</h6>
+                            <div class="d-flex align-items-center gap-2 mt-1">
+                                <small class="text-primary fw-bold" style="font-size: 0.75rem;">@exGroup</small>
+                                @if (isFullBodyMode && fullBodyTargets.ContainsKey(exGroup))
+                                {
+                                    var currentGrp = GetSetsCount(exGroup);
+                                    var targetGrp = fullBodyTargets[exGroup];
+                                    var badgeClass = currentGrp > targetGrp ? "bg-warning text-dark" : (currentGrp == targetGrp ? "bg-success text-white" : "bg-light text-dark border");
+                                    <span class="badge @badgeClass rounded-pill" style="font-size: 0.65rem;">@currentGrp / @targetGrp</span>
+                                }
+                            </div>
+                        </div>
+                        <button class="btn btn-sm text-danger opacity-75 ms-2 p-1" @onclick="() => RemoveExercise(workoutEx)">
+                            <span class="fs-5">🗑</span>
+                        </button>
+                    </div>
+                    <div class="card-body pt-0 pb-3">
+                        <div class="row g-1 mb-2 text-muted small fw-bold text-center">
+                            <div class="col-2">Сет</div>
+                            <div class="col-3">Кг</div>
+                            <div class="col-3">Повт</div>
+                            <div class="col-2">✓</div>
+                            <div class="col-2"></div>
+                        </div>
+                        @{ int setNumber = 1; }
+                        @foreach (var set in workoutEx.Sets)
+                        {
+                            <div class="row g-1 align-items-center mb-2 p-1 rounded @(set.IsCompleted ? "bg-success bg-opacity-10" : "")" style="transition: background-color 0.3s;">
+                                <div class="col-2 text-center">
+                                    <span class="badge @(set.IsCompleted ? "bg-success" : "bg-secondary") rounded-circle" style="width: 24px; height: 24px; line-height: 16px;">@(setNumber++)</span>
+                                </div>
+                                <div class="col-3">
+                                    <input type="number" step="0.5" class="form-control px-1 text-center fw-bold bg-light border-0" placeholder="0" 
+                                           @bind="set.Weight" @bind:after="AutoSave" disabled="@set.IsCompleted" 
+                                           onfocus="this.select()" onclick="this.select()" 
+                                           inputmode="decimal" />
+                                </div>
+                                <div class="col-3">
+                                    <input type="number" class="form-control px-1 text-center fw-bold bg-light border-0" placeholder="0" 
+                                           @bind="set.Reps" @bind:after="AutoSave" disabled="@set.IsCompleted" 
+                                           onfocus="this.select()" onclick="this.select()" 
+                                           inputmode="numeric" pattern="[0-9]*" />
+                                </div>
+                                <div class="col-2 text-center">
+                                    <input type="checkbox" class="form-check-input" style="transform: scale(1.4); cursor: pointer;"
+                                           @bind="set.IsCompleted" @bind:after="AutoSave" />
+                                </div>
+                                <div class="col-2 text-center">
+                                    <button class="btn btn-sm text-danger p-0" @onclick="() => RemoveSet(workoutEx, set)">✕</button>
+                                </div>
+                            </div>
+                        }
+                        <button class="btn btn-sm btn-outline-primary w-100 mt-2 border-dashed fw-bold" @onclick="() => AddSet(workoutEx)">
+                            + Додати підхід
+                        </button>
+                        @{
+                            var allHistory = GetPastSessionsForExercise(workoutEx.ExerciseId).ToList();
+                            bool isExpanded = expandedHistoryIds.Contains(workoutEx.ExerciseId);
+                            var displayHistory = isExpanded ? allHistory : allHistory.Take(3).ToList();
+                        }
+                        @if (allHistory.Any())
+                        {
+                            <div class="mt-3 p-2 rounded bg-light" style="border: 1px dashed #ced4da;">
+                                <div class="text-muted fw-bold small mb-2 d-flex justify-content-between align-items-center"
+                                     style="cursor: pointer;" @onclick="() => ToggleHistory(workoutEx.ExerciseId)">
+                                   
+                                    <div><span class="me-1">🕒</span> Минулі результати:</div>
+                                   
+                                    @if (allHistory.Count > 3)
+                                    {
+                                        if (isExpanded)
+                                        {
+                                            <span class="badge bg-secondary text-white rounded-pill">✕ Згорнути</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge bg-primary text-white rounded-pill">Ще @(allHistory.Count - 3) ▾</span>
+                                        }
+                                    }
+                                </div>
+                               
+                                @foreach (var pastSession in displayHistory)
+                                {
+                                    var pastEx = pastSession.Exercises.First(e => e.ExerciseId == workoutEx.ExerciseId);
+                                    var pastSets = pastEx.Sets.Where(s => s.Weight > 0 || s.Reps > 0).ToList();
+                                   
+                                    if (pastSets.Any())
+                                    {
+                                        <div class="d-flex justify-content-between align-items-start border-bottom pb-1 mb-1 small">
+                                            <span class="text-secondary fw-medium">@pastSession.Date.ToString("dd.MM.yy")</span>
+                                            <span class="text-end fw-bold text-dark" style="font-size: 0.8rem;">
+                                                @(string.Join(", ", pastSets.Select(s => $"{s.Weight}×{s.Reps}")))
+                                            </span>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else
+    {
+        <div class="text-center text-muted my-5 py-4 bg-light" style="border-radius: 12px; border: 2px dashed #dee2e6;">
+            <div class="fs-1 mb-2">🏋️‍♂️</div>
+            <h6>Тренування порожнє</h6>
+            <p class="small mb-0">Додай першу вправу, щоб почати</p>
+        </div>
+    }
+    <div class="d-grid gap-2 mb-4">
+        <button class="btn btn-primary bg-opacity-10 text-primary border-0 fw-bold py-3" style="border-radius: 12px;" @onclick="OpenExerciseModal">
+            <span class="fs-5 me-2">🔍</span> Додати вправу
+        </button>
+       
+        <button class="btn btn-success fw-bold py-3 shadow-sm" style="border-radius: 12px;" @onclick="SaveWorkout" disabled="@(!currentSession.Exercises.Any())">
+            💾 Завершити та зберегти
+        </button>
+    </div>
+</div>
+@if (showExerciseModal)
+{
+    <div class="modal fade show" tabindex="-1" style="display: block; background: rgba(0,0,0,0.6); backdrop-filter: blur(2px);" @onclick="CloseExerciseModal">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="height: 90vh;" @onclick:stopPropagation="true">
+            <div class="modal-content border-0 h-100" style="border-radius: 16px;">
+                <div class="modal-header bg-light border-0 pb-2" style="border-radius: 16px 16px 0 0;">
+                    <div class="w-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="modal-title fw-bold">Вибір вправи</h5>
+                            <button type="button" class="btn-close" @onclick="CloseExerciseModal"></button>
+                        </div>
+                        <input type="text" class="form-control form-control-sm shadow-sm" placeholder="Пошук (напр. Жим)..."
+                               @bind="searchQuery" @bind:event="oninput" />
+                    </div>
+                </div>
+               
+                <div class="modal-body bg-light pt-2">
+                    <div class="d-flex overflow-auto gap-2 mb-3 pb-1" style="white-space: nowrap; scrollbar-width: none;">
+                        <button class="btn btn-sm @(selectedCategory == "Всі" ? "btn-primary" : "btn-white border shadow-sm") rounded-pill"
+                                @onclick="@(() => selectedCategory = "Всі")">Всі</button>
+                        @foreach (var cat in allCategories)
+                        {
+                            <button class="btn btn-sm @(selectedCategory == cat ? "btn-primary" : "btn-white border shadow-sm") rounded-pill"
+                                    @onclick="@(() => selectedCategory = cat)">@cat</button>
+                        }
+                    </div>
+                    <div class="d-flex flex-column gap-2">
+                        @foreach (var ex in GetFilteredExercises())
+                        {
+                            <div class="card border-0 shadow-sm" style="cursor: pointer; border-radius: 10px;" @onclick="() => SelectExercise(ex)">
+                                <div class="card-body p-2 d-flex align-items-center">
+                                    <div style="width: 50px; height: 50px; flex-shrink: 0; overflow: hidden; border-radius: 8px;" class="bg-light me-3">
+                                        <img src="@ex.ImageUrl" alt="@ex.Name" style="width: 100%; height: 100%; object-fit: cover;" onerror="this.src='https://via.placeholder.com/50';" />
+                                    </div>
+                                    <div class="flex-grow-1">
+                                        <h6 class="mb-0 fw-bold text-dark" style="font-size: 0.9rem;">
+                                            @ex.Name
+                                        </h6>
+                                        <small class="text-muted" style="font-size: 0.75rem;">@ex.MuscleGroup</small>
+                                    </div>
+                                    <div class="text-primary fs-4">+</div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+@if (showInfoModal)
+{
+    <div class="modal fade show" tabindex="-1" style="display: block; background: rgba(0,0,0,0.6); backdrop-filter: blur(2px);" @onclick="() => showInfoModal = false">
+        <div class="modal-dialog modal-dialog-centered" @onclick:stopPropagation="true">
+            <div class="modal-content border-0" style="border-radius: 16px;">
+                <div class="modal-header bg-light border-0 pb-2" style="border-radius: 16px 16px 0 0;">
+                    <h6 class="modal-title fw-bold">Стратегія тренувань</h6>
+                    <button type="button" class="btn-close" @onclick="() => showInfoModal = false"></button>
+                </div>
+                <div class="modal-body bg-white small text-muted" style="border-radius: 0 0 16px 16px;">
+                    @if (isFullBodyMode)
+                    {
+                        <span>
+                            Розподіл підходів Full-Body базується на розмірі м'язових груп та накопиченні втоми:
+                            <br><br>
+                            • <strong class="text-dark">Ноги та Спина (5)</strong>: Найбільші м'язові групи, вимагають найсильнішого стимулу.<br>
+                            • <strong class="text-dark">Груди (4)</strong>: Менша за спину, але велика жимова група.<br>
+                            • <strong class="text-dark">Плечі (3-4)</strong>: Передня дельта активно працює під час жимів на груди.<br>
+                            • <strong class="text-dark">Руки (2-3)</strong>: Працюють у всіх тягах та жимах. Прямого навантаження потрібно мінімум.
+                        </span>
+                    }
+                    else
+                    {
+                        <span>
+                            Для спліт-тренувань ефективно поєднувати велику і малу м'язові групи синергісти (наприклад, Груди + Трицепс, Спина + Біцепс).
+                            <br><br>
+                            • <strong class="text-dark">Велика група:</strong> 3-4 вправи по 4-5 підходів (загалом 12-16 підходів). Забирає основний ресурс.<br>
+                            • <strong class="text-dark">Мала група:</strong> 1-2 вправи по 3-4 підходи (загалом 6-8 підходів). Вона вже втомилася під час виконання базових рухів, тому потребує лише "добивання".<br>
+                            • <strong class="text-dark">Ізоляція:</strong> Вправи на малі групи краще ставити в кінець тренування.
+                        </span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+}
+<style>
+    .border-dashed { border: 2px dashed #0d6efd !important; }
+    .border-dashed:hover { background-color: rgba(13, 110, 253, 0.05); }
+</style>
+@code {
+    private WorkoutSession currentSession = new WorkoutSession { id = Guid.NewGuid().ToString() };
+    private const string DraftKey = "workout_draft";
+    private List<WorkoutSession> allPastSessions = new();
+   
+    private HashSet<string> favoriteIds = new();
+   
+    private bool showExerciseModal = false;
+    private string searchQuery = "";
+    private string selectedCategory = "Всі";
+    private List<string> allCategories = new();
+    private bool isFullBodyMode = true;
+    private bool showInfoModal = false;
+    private Dictionary<string, int> fullBodyTargets = new()
+    {
+        { "Ноги + ікри", 5 },
+        { "Спина", 5 },
+        { "Груди", 4 },
+        { "Плечі", 4 },
+        { "Біцепс+передпліччя", 3 },
+        { "Трицепс", 3 }
+    };
+
+    private HashSet<string> expandedHistoryIds = new();
+
+    private List<Exercise> customExercises = new();
+    private HashSet<string> hiddenIds = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        allCategories = ExerciseCatalog.GetAllExercises().Select(e => e.MuscleGroup).Distinct().ToList();
+        try
+        {
+            var draftJson = await JSRuntime.InvokeAsync<string>("localStorage.getItem", DraftKey);
+            if (!string.IsNullOrEmpty(draftJson))
+            {
+                currentSession = JsonSerializer.Deserialize<WorkoutSession>(draftJson) ?? new WorkoutSession { id = Guid.NewGuid().ToString() };
+            }
+        }
+        catch { }
+        try { allPastSessions = await DbManager.GetRecords<WorkoutSession>("WorkoutSessions"); }
+        catch { }
+        try
+        {
+            var favs = await DbManager.GetRecords<FavoriteExercise>("FavoriteExercises");
+            if (favs != null)
+            {
+                favoriteIds = favs.Select(f => f.id).ToHashSet();
+            }
+        }
+        catch { }
+
+        try 
+        { 
+            customExercises = await DbManager.GetRecords<Exercise>("Exercises") ?? new(); 
+            var hidden = await DbManager.GetRecords<HiddenExercise>("HiddenExercises") ?? new();
+            hiddenIds = hidden.Select(h => h.id).ToHashSet();
+        }
+        catch { }
+    }
+    private int GetSetsCount(string muscleGroup)
+    {
+        var exercisesForGroup = ExerciseCatalog.GetAllExercises()
+            .Where(e => e.MuscleGroup == muscleGroup)
+            .Select(e => e.Id)
+            .ToList();
+        return currentSession.Exercises
+            .Where(e => exercisesForGroup.Contains(e.ExerciseId))
+            .Sum(e => e.Sets.Count);
+    }
+    private void ToggleHistory(string exerciseId)
+    {
+        if (expandedHistoryIds.Contains(exerciseId))
+            expandedHistoryIds.Remove(exerciseId);
+        else
+            expandedHistoryIds.Add(exerciseId);
+    }
+    private IEnumerable<WorkoutSession> GetPastSessionsForExercise(string exerciseId)
+    {
+        return allPastSessions
+            .Where(s => s.Exercises.Any(e => e.ExerciseId == exerciseId))
+            .OrderByDescending(s => s.Date);
+    }
+    private async Task AutoSave()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(currentSession);
+            await JSRuntime.InvokeVoidAsync("localStorage.setItem", DraftKey, json);
+        }
+        catch { }
+    }
+    private async Task AddSet(WorkoutExercise workoutEx)
+    {
+        double lastWeight = workoutEx.Sets.LastOrDefault()?.Weight ?? 0;
+        workoutEx.Sets.Add(new WorkoutSet { Weight = lastWeight, Reps = 0 });
+        await AutoSave();
+    }
+    private async Task RemoveSet(WorkoutExercise workoutEx, WorkoutSet set)
+    {
+        workoutEx.Sets.Remove(set);
+        await AutoSave();
+    }
+    private async Task RemoveExercise(WorkoutExercise workoutEx)
+    {
+        currentSession.Exercises.Remove(workoutEx);
+        await AutoSave();
+    }
+    private void OpenExerciseModal()
+    {
+        searchQuery = "";
+        showExerciseModal = true;
+    }
+    private void CloseExerciseModal()
+    {
+        showExerciseModal = false;
+    }
+    private IEnumerable<Exercise> GetFilteredExercises()
+    {
+        var exercises = ExerciseCatalog.GetAllExercises()
+            .Concat(customExercises)
+            .Where(e => !hiddenIds.Contains(e.Id));
+            
+        if (selectedCategory != "Всі") exercises = exercises.Where(e => e.MuscleGroup == selectedCategory);
+        if (!string.IsNullOrWhiteSpace(searchQuery)) exercises = exercises.Where(e => e.Name.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
+        
+        return exercises
+            .OrderByDescending(e => favoriteIds.Contains(e.Id))
+            .ThenByDescending(e => e.IsCustom)
+            .ThenBy(e => e.Name);
+    }
+    private async Task SelectExercise(Exercise ex)
+    {
+        var newWorkoutEx = new WorkoutExercise
+        {
+            ExerciseId = ex.Id,
+            ExerciseName = ex.Name
+        };
+        newWorkoutEx.Sets.Add(new WorkoutSet { Weight = 0, Reps = 0 });
+       
+        currentSession.Exercises.Add(newWorkoutEx);
+        await AutoSave();
+        CloseExerciseModal();
+    }
+    private async Task SaveWorkout()
+    {
+        if (currentSession.Exercises.Any())
+        {
+            var record = new StoreRecord<WorkoutSession>
+            {
+                Storename = "WorkoutSessions",
+                Data = currentSession
+            };
+           
+            await DbManager.AddRecord(record);
+            await JSRuntime.InvokeVoidAsync("localStorage.removeItem", DraftKey);
+           
+            currentSession = new WorkoutSession { id = Guid.NewGuid().ToString() };
+            NavManager.NavigateTo("/");
+        }
+    }
+}

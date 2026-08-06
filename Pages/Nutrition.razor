@@ -1,0 +1,298 @@
+@page "/nutrition"
+@using FitnessTestApp.Models
+@using TG.Blazor.IndexedDB
+@inject IndexedDBManager DbManager
+
+<PageTitle>Харчування та Вода</PageTitle>
+
+<div class="container mt-3 mb-5">
+    @* ШАПКА: ВИБІР ДАТИ ТА НАЛАШТУВАННЯ *@
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <h3 class="mb-0 fw-bold">🍽 Раціон</h3>
+        <div class="d-flex gap-2">
+            <button class="btn btn-sm btn-outline-secondary" @onclick="() => showSettings = !showSettings">⚙️ Цілі</button>
+            <input type="date" class="form-control form-control-sm text-primary fw-bold border-0 bg-light" 
+                   style="max-width: 140px;"
+                   @bind="currentDate" @bind:after="LoadLogForDate" />
+        </div>
+    </div>
+
+    @* МОДАЛКА / БЛОК НАЛАШТУВАНЬ ЦІЛЕЙ *@
+    @if (showSettings)
+    {
+        <div class="card shadow-sm border-primary mb-4 bg-light">
+            <div class="card-body">
+                <h6 class="fw-bold text-primary mb-3">Моя добова норма</h6>
+                <div class="row g-2 mb-3">
+                    <div class="col-6"><label class="small text-muted">Ккал</label><input type="number" class="form-control form-control-sm" @bind="target.Calories" /></div>
+                    <div class="col-6"><label class="small text-muted">Вода (мл)</label><input type="number" class="form-control form-control-sm" @bind="target.WaterMl" /></div>
+                    <div class="col-4"><label class="small text-muted">Білки (г)</label><input type="number" step="1" class="form-control form-control-sm" @bind="target.Protein" /></div>
+                    <div class="col-4"><label class="small text-muted">Жири (г)</label><input type="number" step="1" class="form-control form-control-sm" @bind="target.Fats" /></div>
+                    <div class="col-4"><label class="small text-muted">Вуглеводи</label><input type="number" step="1" class="form-control form-control-sm" @bind="target.Carbs" /></div>
+                </div>
+                <button class="btn btn-primary btn-sm w-100 fw-bold" @onclick="SaveTarget">Зберегти цілі</button>
+            </div>
+        </div>
+    }
+
+    @if (isLoading)
+    {
+        <div class="text-center text-muted">Завантаження...</div>
+    }
+    else
+    {
+        @* ПРОГРЕС-БАРИ ДЕННОЇ НОРМИ *@
+        <div class="card shadow-sm border-0 mb-4 p-3 bg-white">
+            <h6 class="fw-bold text-center mb-3">Виконання цілей</h6>
+            
+            <div class="mb-2">
+                <div class="d-flex justify-content-between small fw-bold">
+                    <span>🔥 Ккал</span>
+                    <span>@currentLog.TotalCalories / @target.Calories</span>
+                </div>
+                <div class="progress" style="height: 10px;">
+                    <div class="progress-bar bg-dark" style="width: @(Math.Min(100, (double)currentLog.TotalCalories / target.Calories * 100))%"></div>
+                </div>
+            </div>
+
+            <div class="row g-2 mt-1">
+                <div class="col-4">
+                    <div class="small fw-bold text-danger text-center mb-1">Б: @currentLog.TotalProtein / @target.Protein</div>
+                    <div class="progress" style="height: 6px;"><div class="progress-bar bg-danger" style="width: @(Math.Min(100, currentLog.TotalProtein / target.Protein * 100))%"></div></div>
+                </div>
+                <div class="col-4">
+                    <div class="small fw-bold text-warning text-center mb-1">Ж: @currentLog.TotalFats / @target.Fats</div>
+                    <div class="progress" style="height: 6px;"><div class="progress-bar bg-warning" style="width: @(Math.Min(100, currentLog.TotalFats / target.Fats * 100))%"></div></div>
+                </div>
+                <div class="col-4">
+                    <div class="small fw-bold text-success text-center mb-1">В: @currentLog.TotalCarbs / @target.Carbs</div>
+                    <div class="progress" style="height: 6px;"><div class="progress-bar bg-success" style="width: @(Math.Min(100, currentLog.TotalCarbs / target.Carbs * 100))%"></div></div>
+                </div>
+            </div>
+        </div>
+
+        @* ВОДА *@
+        <div class="card shadow-sm border-0 bg-light mb-4">
+            <div class="card-body text-center">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="text-primary fw-bold mb-0">💧 Вода</h6>
+                    <span class="small fw-bold text-muted">@currentLog.WaterMl / @target.WaterMl мл</span>
+                </div>
+                <div class="progress mb-3" style="height: 8px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" 
+                         style="width: @(Math.Min(100, (double)currentLog.WaterMl / target.WaterMl * 100))%"></div>
+                </div>
+                <div class="d-flex justify-content-center gap-2">
+                    <button class="btn btn-outline-primary btn-sm" @onclick="() => AddWater(-250)">-250</button>
+                    <button class="btn btn-primary px-4 fw-bold shadow-sm" @onclick="() => AddWater(250)">+ 250 мл</button>
+                    <button class="btn btn-primary px-4 fw-bold shadow-sm" @onclick="() => AddWater(500)">+ 500 мл</button>
+                </div>
+            </div>
+        </div>
+
+        @* СПИСОК З'ЇДЕНОГО (ГРУПУВАННЯ ПО ПРИЙОМАХ) *@
+        <h5 class="fw-bold mb-3">Раціон за день</h5>
+        @if (currentLog.Foods.Any())
+        {
+            <div class="list-group shadow-sm mb-4">
+                @foreach (var group in currentLog.Foods.GroupBy(f => f.MealTime))
+                {
+                    <div class="list-group-item bg-light text-secondary fw-bold small">
+                        @group.Key
+                        <span class="badge bg-secondary float-end">@Math.Round(group.Sum(f => f.Calories)) ккал</span>
+                    </div>
+                    @foreach (var food in group)
+                    {
+                        <div class="list-group-item d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="fw-bold">@food.Name <span class="text-muted small fw-normal">(@food.Grams г)</span></div>
+                                <div class="small text-muted" style="font-size: 0.75rem;">
+                                    Б: @Math.Round(food.Protein,1) | Ж: @Math.Round(food.Fats,1) | В: @Math.Round(food.Carbs,1)
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="badge bg-dark rounded-pill">@Math.Round(food.Calories)</span>
+                                <button class="btn btn-sm text-danger border-0 p-1" @onclick="() => RemoveFood(food)">✕</button>
+                            </div>
+                        </div>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-light text-center shadow-sm">Сьогодні ще нічого не записано.</div>
+        }
+
+        @* РОЗУМНА ФОРМА ДОДАВАННЯ ЇЖІ *@
+        <div class="card shadow-sm border-primary">
+            <div class="card-body">
+                <h6 class="fw-bold text-primary mb-3 text-center">Додати продукт</h6>
+                
+                <div class="row g-2 mb-2">
+                    <div class="col-12">
+                        <select class="form-select fw-bold text-secondary" @bind="newFood.MealTime">
+                            <option value="Прийом їжі №1">Прийом їжі №1</option>
+                            <option value="Прийом їжі №2">Прийом їжі №2</option>
+                            <option value="Прийом їжі №3">Прийом їжі №3</option>
+                            <option value="Прийом їжі №4">Прийом їжі №4</option>
+                            <option value="Перекус">Перекус</option>
+                        </select>
+                    </div>
+                </div>
+                
+                <div class="row g-2 mb-3">
+                    <div class="col-8">
+                        @* Нативний автокомпліт з використанням datalist *@
+                        <input type="text" list="food-catalog-list" class="form-control" placeholder="Пошук: Вівс..." 
+                               @bind="searchInput" @bind:event="oninput" @bind:after="OnSearchInputChanged" />
+                        
+                        <datalist id="food-catalog-list">
+                            @foreach (var f in FoodCatalog.GetAll())
+                            {
+                                <option value="@f.Name"></option>
+                            }
+                        </datalist>
+                    </div>
+                    <div class="col-4">
+                        <input type="number" class="form-control text-center fw-bold" placeholder="Грам" 
+                               @bind="newFood.Grams" @bind:after="RecalculateNewFoodMacros" />
+                    </div>
+                </div>
+
+                @* Відображення авто-підрахунку перед збереженням *@
+                @if (selectedFoodBase != null)
+                {
+                    <div class="d-flex justify-content-between small text-muted mb-3 px-2">
+                        <span>Б: @Math.Round(newFood.Protein, 1)</span>
+                        <span>Ж: @Math.Round(newFood.Fats, 1)</span>
+                        <span>В: @Math.Round(newFood.Carbs, 1)</span>
+                        <span class="fw-bold text-dark">@Math.Round(newFood.Calories) ккал</span>
+                    </div>
+                }
+
+                <button class="btn btn-primary w-100 fw-bold" @onclick="AddFood" disabled="@(string.IsNullOrWhiteSpace(newFood.Name) || newFood.Grams <= 0)">
+                    + Додати в щоденник
+                </button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime currentDate = DateTime.Now.Date;
+    private DailyNutritionLog currentLog = new();
+    private NutritionTarget target = new();
+    
+    private FoodEntry newFood = new();
+    private string searchInput = ""; // Те, що вводить юзер
+    private FoodItem? selectedFoodBase = null; // Знайдений в каталозі продукт
+    
+    private bool isLoading = true;
+    private bool showSettings = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadTarget();
+        await LoadLogForDate();
+    }
+
+    private async Task LoadTarget()
+    {
+        try
+        {
+            var targets = await DbManager.GetRecords<NutritionTarget>("NutritionTargets");
+            target = targets.FirstOrDefault() ?? new NutritionTarget();
+        }
+        catch { target = new NutritionTarget(); }
+    }
+
+    private async Task SaveTarget()
+    {
+        try { await DbManager.DeleteRecord("NutritionTargets", target.id); } catch { }
+        await DbManager.AddRecord(new StoreRecord<NutritionTarget> { Storename = "NutritionTargets", Data = target });
+        showSettings = false;
+    }
+
+    private async Task LoadLogForDate()
+    {
+        isLoading = true;
+        string dateId = currentDate.ToString("yyyy-MM-dd");
+        try
+        {
+            var logs = await DbManager.GetRecords<DailyNutritionLog>("NutritionLogs");
+            currentLog = logs.FirstOrDefault(l => l.id == dateId) ?? new DailyNutritionLog { id = dateId, Date = currentDate };
+        }
+        catch { currentLog = new DailyNutritionLog { id = dateId, Date = currentDate }; }
+        finally { isLoading = false; }
+    }
+
+    // МАГІЯ ПОШУКУ
+    private void OnSearchInputChanged()
+    {
+        newFood.Name = searchInput; // Завжди зберігаємо те, що ввів юзер (навіть якщо цього немає в базі)
+        
+        // Шукаємо точний збіг у каталозі
+        selectedFoodBase = FoodCatalog.GetAll().FirstOrDefault(f => f.Name.Equals(searchInput, StringComparison.OrdinalIgnoreCase));
+        
+        if (selectedFoodBase != null)
+        {
+            // Якщо знайшли — одразу перераховуємо макроси під поточні грами
+            RecalculateNewFoodMacros();
+        }
+        else
+        {
+            // Якщо це "ручний" ввід (наприклад, юзер написав "Борщ" якого немає в базі)
+            newFood.Calories = 0; newFood.Protein = 0; newFood.Fats = 0; newFood.Carbs = 0;
+        }
+    }
+
+    // МАГІЯ АВТОПІДРАХУНКУ
+    private void RecalculateNewFoodMacros()
+    {
+        if (selectedFoodBase != null && newFood.Grams > 0)
+        {
+            double multiplier = newFood.Grams / 100.0;
+            newFood.Calories = selectedFoodBase.Calories * multiplier;
+            newFood.Protein = selectedFoodBase.Protein * multiplier;
+            newFood.Fats = selectedFoodBase.Fats * multiplier;
+            newFood.Carbs = selectedFoodBase.Carbs * multiplier;
+        }
+    }
+
+    private async Task AddWater(int amount)
+    {
+        currentLog.WaterMl += amount;
+        if (currentLog.WaterMl < 0) currentLog.WaterMl = 0;
+        await SaveLog();
+    }
+
+    private async Task AddFood()
+    {
+        if (!string.IsNullOrWhiteSpace(newFood.Name) && newFood.Grams > 0)
+        {
+            // Якщо користувач ввів страву вручну (не з каталогу), і калорії = 0, 
+            // можна додати можливість ввести їх вручну, але зараз просто зберігаємо як є.
+            currentLog.Foods.Add(newFood);
+            await SaveLog();
+            
+            // Очищаємо форму, залишаючи той самий прийом їжі
+            var lastMealTime = newFood.MealTime;
+            newFood = new FoodEntry { MealTime = lastMealTime }; 
+            searchInput = "";
+            selectedFoodBase = null;
+        }
+    }
+
+    private async Task RemoveFood(FoodEntry food)
+    {
+        currentLog.Foods.Remove(food);
+        await SaveLog();
+    }
+
+    private async Task SaveLog()
+    {
+        try { await DbManager.DeleteRecord("NutritionLogs", currentLog.id); } catch { }
+        await DbManager.AddRecord(new StoreRecord<DailyNutritionLog> { Storename = "NutritionLogs", Data = currentLog });
+    }
+}
