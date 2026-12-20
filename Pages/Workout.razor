@@ -194,15 +194,32 @@
                 </div>
                
                 <div class="modal-body bg-light pt-2">
-                    <div class="d-flex overflow-auto gap-2 mb-3 pb-1" style="white-space: nowrap; scrollbar-width: none;">
+                    <div class="d-flex overflow-auto gap-2 mb-2 pb-1" style="white-space: nowrap; scrollbar-width: none;">
                         <button class="btn btn-sm @(selectedCategory == "Всі" ? "btn-primary" : "btn-white border shadow-sm") rounded-pill"
-                                @onclick="@(() => selectedCategory = "Всі")">Всі</button>
+                                @onclick="@(() => SelectCategory("Всі"))">Всі</button>
                         @foreach (var cat in allCategories)
                         {
                             <button class="btn btn-sm @(selectedCategory == cat ? "btn-primary" : "btn-white border shadow-sm") rounded-pill"
-                                    @onclick="@(() => selectedCategory = cat)">@cat</button>
+                                    @onclick="@(() => SelectCategory(cat))">@cat</button>
                         }
                     </div>
+                    @{
+                        var subGroups = GetAvailableSubGroups();
+                    }
+                    @if (subGroups.Any())
+                    {
+                        <div class="d-flex overflow-auto gap-2 mb-3 pb-1" style="white-space: nowrap; scrollbar-width: none;">
+                            <button class="btn btn-sm @(selectedSubGroup == "Всі" ? "btn-dark" : "btn-outline-dark bg-white") rounded-pill"
+                                    style="font-size: 0.75rem;"
+                                    @onclick="@(() => selectedSubGroup = "Всі")">Всі</button>
+                            @foreach (var sub in subGroups)
+                            {
+                                <button class="btn btn-sm @(selectedSubGroup == sub ? "btn-dark" : "btn-outline-dark bg-white") rounded-pill"
+                                        style="font-size: 0.75rem;"
+                                        @onclick="@(() => selectedSubGroup = sub)">@sub</button>
+                            }
+                        </div>
+                    }
                     <div class="d-flex flex-column gap-2">
                         @foreach (var ex in GetFilteredExercises())
                         {
@@ -215,7 +232,9 @@
                                         <h6 class="mb-0 fw-bold text-dark" style="font-size: 0.9rem;">
                                             @ex.Name
                                         </h6>
-                                        <small class="text-muted" style="font-size: 0.75rem;">@ex.MuscleGroup</small>
+                                        <small class="text-muted" style="font-size: 0.75rem;">
+                                            @ex.MuscleGroup@(!string.IsNullOrEmpty(ex.SubGroup) ? $" • {ex.SubGroup}" : "")
+                                        </small>
                                     </div>
                                     <div class="text-primary fs-4">+</div>
                                 </div>
@@ -277,6 +296,7 @@
     private bool showExerciseModal = false;
     private string searchQuery = "";
     private string selectedCategory = "Всі";
+    private string selectedSubGroup = "Всі";
     private List<string> allCategories = new();
     private bool isFullBodyMode = true;
     private bool showInfoModal = false;
@@ -392,14 +412,34 @@
     {
         showExerciseModal = false;
     }
+
+    private void SelectCategory(string category)
+    {
+        selectedCategory = category;
+        selectedSubGroup = "Всі";
+    }
+
+    private List<string> GetAvailableSubGroups()
+    {
+        if (selectedCategory == "Всі") return new List<string>();
+        return ExerciseCatalog.GetAllExercises()
+            .Concat(customExercises)
+            .Where(e => !hiddenIds.Contains(e.Id) && e.MuscleGroup == selectedCategory && !string.IsNullOrEmpty(e.SubGroup))
+            .Select(e => e.SubGroup)
+            .Distinct()
+            .ToList();
+    }
+
     private IEnumerable<Exercise> GetFilteredExercises()
     {
-        var exercises = GetAllAvailableExercises()
+        var exercises = ExerciseCatalog.GetAllExercises()
+            .Concat(customExercises)
             .Where(e => !hiddenIds.Contains(e.Id));
-            
+
         if (selectedCategory != "Всі") exercises = exercises.Where(e => e.MuscleGroup == selectedCategory);
+        if (selectedSubGroup != "Всі") exercises = exercises.Where(e => e.SubGroup == selectedSubGroup);
         if (!string.IsNullOrWhiteSpace(searchQuery)) exercises = exercises.Where(e => e.Name.Contains(searchQuery, StringComparison.OrdinalIgnoreCase));
-        
+
         return exercises
             .OrderByDescending(e => favoriteIds.Contains(e.Id))
             .ThenByDescending(e => e.IsCustom)
