@@ -66,6 +66,8 @@
         public List<DailyNutritionLog> NutritionLogs { get; set; } = new();
         public List<FavoriteExercise> Favorites { get; set; } = new();
         public List<NutritionTarget> Targets { get; set; } = new();
+        public List<Exercise> CustomExercises { get; set; } = new();
+        public List<HiddenExercise> HiddenExercises { get; set; } = new();
     }
 
     private async Task ExportData()
@@ -80,7 +82,9 @@
                 Metrics = await DbManager.GetRecords<BodyMetric>("BodyMetrics") ?? new(),
                 NutritionLogs = await DbManager.GetRecords<DailyNutritionLog>("NutritionLogs") ?? new(),
                 Favorites = await DbManager.GetRecords<FavoriteExercise>("FavoriteExercises") ?? new(),
-                Targets = await DbManager.GetRecords<NutritionTarget>("NutritionTargets") ?? new()
+                Targets = await DbManager.GetRecords<NutritionTarget>("NutritionTargets") ?? new(),
+                CustomExercises = await DbManager.GetRecords<Exercise>("Exercises") ?? new(),
+                HiddenExercises = await DbManager.GetRecords<HiddenExercise>("HiddenExercises") ?? new()
             };
             
             var json = JsonSerializer.Serialize(backup);
@@ -127,12 +131,16 @@
                 int nutritionAdded = await SyncTable("NutritionLogs", importedData.NutritionLogs, n => n.id);
                 int favsAdded = await SyncTable("FavoriteExercises", importedData.Favorites, f => f.id);
                 int targetsAdded = await SyncTable("NutritionTargets", importedData.Targets, t => t.id);
+                int customAdded = await SyncTable("Exercises", importedData.CustomExercises, ex => ex.Id);
+                int hiddenAdded = await SyncTable("HiddenExercises", importedData.HiddenExercises, h => h.id);
 
                 importMessage = $"<strong>Успішно відновлено:</strong><br/>" +
                                 $"Тренування: {workoutsAdded}<br/>" +
                                 $"Кардіо: {cardioAdded}<br/>" +
                                 $"Виміри тіла: {metricsAdded}<br/>" +
                                 $"Дні харчування: {nutritionAdded}<br/>" +
+                                $"Власні вправи: {customAdded}<br/>" +
+                                $"Приховані вправи: {hiddenAdded}<br/>" +
                                 $"Оновіть сторінку (F5).";
             }
         }

@@ -6,4 +6,5 @@ public class WorkoutSet
     public double Weight { get; set; }
     public int Reps { get; set; }
     public bool IsCompleted { get; set; }
+    public bool IsWarmup { get; set; } = false;
 }

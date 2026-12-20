@@ -55,7 +55,7 @@
                     <span>@todayLog.TotalCalories / @target.Calories</span>
                 </div>
                 <div class="progress" style="height: 8px;">
-                    <div class="progress-bar bg-dark" style="width: @(Math.Min(100, (double)todayLog.TotalCalories / target.Calories * 100))%"></div>
+                    <div class="progress-bar bg-dark" style="width: @GetProgressPercent(todayLog.TotalCalories, target.Calories)%"></div>
                 </div>
             </div>
 
@@ -64,13 +64,13 @@
                     <div class="d-flex justify-content-between small fw-bold text-danger mb-1">
                         <span>Б:</span><span>@todayLog.TotalProtein / @target.Protein</span>
                     </div>
-                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-danger" style="width: @(Math.Min(100, todayLog.TotalProtein / target.Protein * 100))%"></div></div>
+                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-danger" style="width: @GetProgressPercent(todayLog.TotalProtein, target.Protein)%"></div></div>
                 </div>
                 <div class="col-6">
                     <div class="d-flex justify-content-between small fw-bold text-primary mb-1">
                         <span>💧 Вода:</span><span>@todayLog.WaterMl / @target.WaterMl</span>
                     </div>
-                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-primary" style="width: @(Math.Min(100, (double)todayLog.WaterMl / target.WaterMl * 100))%"></div></div>
+                    <div class="progress" style="height: 4px;"><div class="progress-bar bg-primary" style="width: @GetProgressPercent(todayLog.WaterMl, target.WaterMl)%"></div></div>
                 </div>
             </div>
         </div>
@@ -287,6 +287,12 @@
         await LoadNutritionSummary();
         await LoadActivityData();
         await LoadBodyMetrics();
+    }
+
+    private int GetProgressPercent(double current, double goal)
+    {
+        if (goal <= 0) return 0;
+        return (int)Math.Min(100, Math.Round((current / goal) * 100));
     }
 
     private async Task LoadNutritionSummary()

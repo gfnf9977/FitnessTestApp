@@ -19,6 +19,7 @@ public static class ExerciseCatalog
             new Exercise { Id = "decline_press", Name = "Жим в тренажері", MuscleGroup = "Груди", ImageUrl = "images/exercises/decline_press.png" },
             new Exercise { Id = "chest_incline_smith", Name = "Жим на груди лежачи під кутом в сміті", MuscleGroup = "Груди", ImageUrl = "images/exercises/chest_incline_smith.jpg" },
             new Exercise { Id = "decline_press_bench", Name = "Жим гантелей на лавці під зворотним кутом", MuscleGroup = "Груди", ImageUrl = "images/exercises/decline_press_bench.jpg" },
+            new Exercise { Id = "squeezing_widely_pause", Name = "Віджимання широкою постановкою рук, з паузою", MuscleGroup = "Груди", ImageUrl = "images/exercises/squeezing_widely_pause.jpg" },
 
             // ================= СПИНА =================
             new Exercise { Id = "back_deadlift", Name = "Станова тяга", MuscleGroup = "Спина", ImageUrl = "images/exercises/back_deadlift.jpg" },
@@ -32,7 +33,6 @@ public static class ExerciseCatalog
             new Exercise { Id = "back_seated_row", Name = "Тяга горизонтального блоку до пояса", MuscleGroup = "Спина", ImageUrl = "images/exercises/back_seated_row.jpg" },
             new Exercise { Id = "back_hyperextension", Name = "Гіперекстензія", MuscleGroup = "Спина", ImageUrl = "images/exercises/back_hyperextension.png" },
             new Exercise { Id = "front_lat_pulldown", Name = "Тяга передніх латеральних м'язів", MuscleGroup = "Спина", ImageUrl = "images/exercises/front_lat_pulldown.jpg" },
-            new Exercise { Id = "squeezing_widely_pause", Name = "Віджимання широкою постановкою рук, з паузою", MuscleGroup = "Спина", ImageUrl = "images/exercises/squeezing_widely_pause.jpg" },
             new Exercise { Id = "pulldown", Name = "Pulldown", MuscleGroup = "Спина", ImageUrl = "images/exercises/pulldown.jpg" },
             new Exercise { Id = "pulldown1", Name = "Pulldown (хват, як при стандартних підтягуваннях)", MuscleGroup = "Спина", ImageUrl = "images/exercises/pulldown1.png" },
             new Exercise { Id = "pulldown2", Name = "Pulldown (паралельний хват)", MuscleGroup = "Спина", ImageUrl = "images/exercises/pulldown2.png" },
@@ -70,7 +70,7 @@ public static class ExerciseCatalog
             new Exercise { Id = "shoulders_lateral_raises_seated", Name = "Махи гантелями в сторони сидячи", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_lateral_raises_seated.jpg" },
             new Exercise { Id = "shoulders_machine_lateral_raises", Name = "Махи в сторони в тренажері (Lateral raise)", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_machine_lateral_raises.png" },
             new Exercise { Id = "shoulders_front_raises", Name = "Махи гантелями перед собою", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_front_raises.png" },
-            new Exercise { Id = "shoulders_rear_delt_flyes", Name = "Махи гантелями в нахилі (задня дельта)", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_rear_delt_flyes.jpg" }, // Для "Підняття двох гантелей на дельти"
+            new Exercise { Id = "shoulders_rear_delt_flyes", Name = "Махи гантелями в нахилі (задня дельта)", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_rear_delt_flyes.jpg" },
             new Exercise { Id = "shoulders_reverse_pec_deck", Name = "Зворотний метелик (Баттерфляй на плечі)", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_reverse_pec_deck.jpg" },
             new Exercise { Id = "shoulders_face_pull", Name = "Тяга каната до обличчя (Face pull)", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_face_pull.jpg" },
             new Exercise { Id = "shoulders_face_pull_standing", Name = "Підняття двох гантелей на дельти", MuscleGroup = "Плечі", ImageUrl = "images/exercises/shoulders_face_pull_standing.png" },
@@ -89,7 +89,7 @@ public static class ExerciseCatalog
             new Exercise { Id = "biceps_cable_straight_bar", Name = "Згинання на біцепс з нижнього блоку кросовера (пряма ручка)", MuscleGroup = "Біцепс+передпліччя", ImageUrl = "images/exercises/biceps_cable_straight_bar.jpg" },
             new Exercise { Id = "biceps_single_arm_preacher", Name = "Концентроване згинання з гантеллю на лаві Скотта (однією рукою)", MuscleGroup = "Біцепс+передпліччя", ImageUrl = "images/exercises/biceps_single_arm_preacher.png" },
             new Exercise { Id = "forearm_zottman_curl", Name = "Згинання Зоттмана (підйом з розворотом на передпліччя)", MuscleGroup = "Біцепс+передпліччя", ImageUrl = "images/exercises/forearm_zottman_curl.png" },
-            
+
             // ================= ТРИЦЕПС =================
             new Exercise { Id = "triceps_close_grip_press", Name = "Жим штанги вузьким хватом", MuscleGroup = "Трицепс", ImageUrl = "images/exercises/triceps_close_grip_press.jpg" },
             new Exercise { Id = "triceps_skullcrusher", Name = "Французький жим", MuscleGroup = "Трицепс", ImageUrl = "images/exercises/triceps_skullcrusher.png" },

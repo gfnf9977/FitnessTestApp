@@ -46,7 +46,7 @@
         <div class="d-flex flex-column gap-3 mb-4">
             @foreach (var workoutEx in currentSession.Exercises)
             {
-                var catalogEx = ExerciseCatalog.GetAllExercises().FirstOrDefault(e => e.Id == workoutEx.ExerciseId);
+                var catalogEx = GetAllAvailableExercises().FirstOrDefault(e => e.Id == workoutEx.ExerciseId);
                 var exName = catalogEx?.Name ?? workoutEx.ExerciseName;
                 var exImage = catalogEx?.ImageUrl ?? "https://via.placeholder.com/50?text=No+Photo";
                 var exGroup = catalogEx?.MuscleGroup ?? "Інше";
@@ -327,16 +327,24 @@
         }
         catch { }
     }
+
+    private IEnumerable<Exercise> GetAllAvailableExercises()
+    {
+        return ExerciseCatalog.GetAllExercises().Concat(customExercises);
+    }
+
     private int GetSetsCount(string muscleGroup)
     {
-        var exercisesForGroup = ExerciseCatalog.GetAllExercises()
+        var exercisesForGroup = GetAllAvailableExercises()
             .Where(e => e.MuscleGroup == muscleGroup)
             .Select(e => e.Id)
-            .ToList();
+            .ToHashSet();
+
         return currentSession.Exercises
             .Where(e => exercisesForGroup.Contains(e.ExerciseId))
-            .Sum(e => e.Sets.Count);
+            .Sum(e => e.Sets.Count(s => !s.IsWarmup));
     }
+
     private void ToggleHistory(string exerciseId)
     {
         if (expandedHistoryIds.Contains(exerciseId))
@@ -386,8 +394,7 @@
     }
     private IEnumerable<Exercise> GetFilteredExercises()
     {
-        var exercises = ExerciseCatalog.GetAllExercises()
-            .Concat(customExercises)
+        var exercises = GetAllAvailableExercises()
             .Where(e => !hiddenIds.Contains(e.Id));
             
         if (selectedCategory != "Всі") exercises = exercises.Where(e => e.MuscleGroup == selectedCategory);
