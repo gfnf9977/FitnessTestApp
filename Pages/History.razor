@@ -203,7 +203,7 @@
     private string selectedExerciseId = "";
     private DateTime? selectedDate = null;
     private string exerciseSearchQuery = "";
-    private string chartDescription = ""; // Динамічний текст для графіка
+    private string chartDescription = "";
 
     private List<(double X, double Y, string Label, double Value)> chartData = new();
 
@@ -261,11 +261,23 @@
         IEnumerable<(string Id, string Name)> exercises;
 
         if (!string.IsNullOrEmpty(selectedExerciseId))
+        {
             exercises = uniqueExercises.Where(e => e.Id == selectedExerciseId);
+        }
         else if (selectedDate.HasValue)
-            exercises = uniqueExercises.Where(e => allSessions.Any(s => s.Date.Date == selectedDate.Value && s.Exercises.Any(ex => ex.ExerciseId == e.Id && ex.Sets.Any(set => set.Weight > 0 || set.Reps > 0))));
+        {
+            exercises = allSessions
+                .Where(s => s.Date.Date == selectedDate.Value)
+                .SelectMany(s => s.Exercises)
+                .Where(ex => ex.Sets.Any(set => !set.IsWarmup && (set.Weight > 0 || set.Reps > 0)))
+                .GroupBy(ex => new { ex.ExerciseId, ex.ExerciseName })
+                .Select(g => (g.Key.ExerciseId, g.Key.ExerciseName))
+                .ToList();
+        }
         else
+        {
             exercises = uniqueExercises;
+        }
 
         if (!string.IsNullOrWhiteSpace(exerciseSearchQuery))
             exercises = exercises.Where(e => e.Name.Contains(exerciseSearchQuery, StringComparison.OrdinalIgnoreCase));
@@ -277,7 +289,7 @@
     {
         if (selectedDate.HasValue) return new List<DateTime> { selectedDate.Value };
         if (!string.IsNullOrEmpty(selectedExerciseId))
-            return uniqueDates.Where(date => allSessions.Any(s => s.Date.Date == date && s.Exercises.Any(e => e.ExerciseId == selectedExerciseId && e.Sets.Any(set => set.Weight > 0 || set.Reps > 0))));
+            return uniqueDates.Where(date => allSessions.Any(s => s.Date.Date == date && s.Exercises.Any(e => e.ExerciseId == selectedExerciseId && e.Sets.Any(set => !set.IsWarmup && (set.Weight > 0 || set.Reps > 0)))));
         return uniqueDates;
     }
 
@@ -285,12 +297,11 @@
     {
         var sessionsOnDate = allSessions.Where(s => s.Date.Date == date);
         var matchingExercises = sessionsOnDate.SelectMany(s => s.Exercises.Where(e => e.ExerciseId == exerciseId));
-        var allSets = matchingExercises.SelectMany(e => e.Sets).Where(s => s.Weight > 0 || s.Reps > 0).ToList();
+        var allSets = matchingExercises.SelectMany(e => e.Sets).Where(s => !s.IsWarmup && (s.Weight > 0 || s.Reps > 0)).ToList();
 
         if (!allSets.Any())
-            return builder => builder.AddMarkupContent(0, "<span class='empty-cell'>—</span>");
+            return builder => builder.AddMarkupContent(0, "<span class='empty-cell'>-</span>");
 
-        // РОЗУМНЕ ФОРМАТУВАННЯ: Якщо вага 0, пишемо просто кількість повторень
         var setsString = string.Join("<br/>", allSets.Select(s => 
             s.Weight > 0 
             ? $"<span class='fw-medium text-primary'>{s.Weight}</span>×{s.Reps}" 
@@ -306,35 +317,29 @@
         var rawData = new List<(DateTime Date, double Volume)>();
         var datesWithExercise = GetFilteredDates().OrderBy(d => d).ToList();
 
-        // 1. РОЗУМНА ПЕРЕВІРКА: Чи це вправа з власною вагою?
         var allSetsForThisExercise = allSessions
             .SelectMany(s => s.Exercises.Where(e => e.ExerciseId == selectedExerciseId))
             .SelectMany(e => e.Sets)
-            .Where(s => s.Weight > 0 || s.Reps > 0)
+            .Where(s => !s.IsWarmup && (s.Weight > 0 || s.Reps > 0))
             .ToList();
 
-        // Якщо жодного разу не використовували вагу > 0, вважаємо це вправою з власною вагою
         bool isBodyweight = allSetsForThisExercise.Any() && allSetsForThisExercise.All(s => s.Weight == 0);
 
-        // Змінюємо текст під графіком
-        // Змінюємо текст під графіком
         chartDescription = isBodyweight 
-            ? "Графік показує максимальну кількість повторень в одному підході." 
+            ? "Графік показує максимальну кількість повторень в одному робочому підході." 
             : "Графік показує максимальну робочу вагу за тренування.";
 
-        // 2. РАХУЄМО ДАНІ ЗАЛЕЖНО ВІД ТИПУ ВПРАВИ
         foreach (var date in datesWithExercise)
         {
             var setsOnDate = allSessions
                 .Where(s => s.Date.Date == date)
                 .SelectMany(s => s.Exercises.Where(e => e.ExerciseId == selectedExerciseId))
                 .SelectMany(e => e.Sets)
-                .Where(s => s.Weight > 0 || s.Reps > 0)
+                .Where(s => !s.IsWarmup && (s.Weight > 0 || s.Reps > 0))
                 .ToList();
 
             if (!setsOnDate.Any()) continue;
 
-            // Тепер беремо МАКСИМУМ замість СУМИ
             double metricValue = isBodyweight 
                 ? setsOnDate.Max(set => set.Reps) 
                 : setsOnDate.Max(set => set.Weight);

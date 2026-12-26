@@ -1,4 +1,4 @@
-/* Manifest version: LYgcKuIz */
+/* Manifest version: JSXQ4T2v */
 // Caution! Be sure you understand the caveats before publishing an application with
 // offline support. See https://aka.ms/blazor-offline-considerations
 
@@ -20,12 +20,24 @@ const manifestUrlList = self.assetsManifest.assets.map(asset => new URL(asset.ur
 async function onInstall(event) {
     console.info('Service worker: Install');
 
-    // Fetch and cache all matching items from the assets manifest
     const assetsRequests = self.assetsManifest.assets
         .filter(asset => offlineAssetsInclude.some(pattern => pattern.test(asset.url)))
         .filter(asset => !offlineAssetsExclude.some(pattern => pattern.test(asset.url)))
-        .map(asset => new Request(asset.url, { integrity: asset.hash, cache: 'no-cache' }));
-    await caches.open(cacheName).then(cache => cache.addAll(assetsRequests));
+        .map(asset => new Request(asset.url, { cache: 'no-cache' }));
+
+    // РОЗУМНЕ КЕШУВАННЯ: завантажуємо файли по одному, ігноруючи помилки 404
+    await caches.open(cacheName).then(async cache => {
+        for (const request of assetsRequests) {
+            try {
+                const response = await fetch(request);
+                if (response.ok) {
+                    await cache.put(request, response);
+                }
+            } catch (error) {
+                console.warn('Could not cache resource:', request.url);
+            }
+        }
+    });
 }
 
 async function onActivate(event) {

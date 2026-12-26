@@ -510,7 +510,7 @@
         var allSetsForThisExercise = sessionsWithEx
             .SelectMany(s => s.Exercises.Where(e => e.ExerciseId == exerciseId))
             .SelectMany(e => e.Sets)
-            .Where(s => s.Weight > 0 || s.Reps > 0)
+            .Where(s => !s.IsWarmup && (s.Weight > 0 || s.Reps > 0))
             .ToList();
 
         bool isBodyweight = allSetsForThisExercise.Any() && allSetsForThisExercise.All(s => s.Weight == 0);
@@ -521,10 +521,11 @@
         foreach (var session in last5Sessions)
         {
             var ex = session.Exercises.First(e => e.ExerciseId == exerciseId);
+            var workingSets = ex.Sets.Where(s => !s.IsWarmup).ToList();
             
             if (isBodyweight)
             {
-                var validSets = ex.Sets.Where(s => s.Reps > 0).ToList();
+                var validSets = workingSets.Where(s => s.Reps > 0).ToList();
                 if (validSets.Any())
                 {
                     resultPoints.Add((session.Date, validSets.Max(s => s.Reps)));
@@ -532,7 +533,7 @@
             }
             else
             {
-                var validSets = ex.Sets.Where(s => s.Weight > 0).ToList();
+                var validSets = workingSets.Where(s => s.Weight > 0).ToList();
                 if (validSets.Any())
                 {
                     resultPoints.Add((session.Date, validSets.Max(s => s.Weight)));
